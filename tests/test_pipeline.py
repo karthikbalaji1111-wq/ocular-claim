@@ -42,6 +42,27 @@ def test_synthetic_pipeline_and_history_invariance():
     assert results[2].missing_views == ["screen_closeup"]
 
 
+@pytest.mark.parametrize(("submitted_view", "expected_status", "expected_issues"), [
+    ("unknown", "SUPPORTED", []),
+    ("device_overview", "MORE_EVIDENCE_REQUIRED", ["SUBMITTED_VIEW_MISMATCH"]),
+])
+def test_closeup_view_distinguishes_unknown_from_conflicting_labels(submitted_view, expected_status, expected_issues):
+    config = Settings(mode="demo")
+    entry = cases()[0]
+    claim = {"item": entry["item_type"], "messages": entry["messages"], "history_flags": []}
+    photos = [{"storage_key": photo["id"], "upload_id": photo["id"],
+               "submitted_view": submitted_view if photo["id"] == "p-screen" else photo["view"]}
+              for photo in entry["photos"]]
+    store = {photo["id"]: base64.b64decode(photo["content_base64"]) for photo in entry["photos"]}
+
+    result = analyze(claim, photos, store, DemoModels(), load_rules(config.rules_path), config)
+
+    closeup = next(photo for photo in result["photos"] if photo["photo_id"] == "p-screen")
+    assert closeup["view"] == "screen_closeup"
+    assert closeup["issues"] == expected_issues
+    assert result["status"] == expected_status
+
+
 def test_explanation_failure_preserves_structured_findings():
     class UnavailableExplanation(DemoModels):
         def explain(self, finding):

@@ -113,10 +113,11 @@ def analyze(claim, photos, store, models, rules, settings):
             image = raw.convert("RGB")
         issues, features = photo_quality(image, rules["quality"])
         view = models.view(image) if not issues else None
-        if not issues and view not in rules["views"]:
-            issues.append("VIEW_UNCONFIRMED")
-        if view and view != row["submitted_view"]:
-            issues.append("SUBMITTED_VIEW_MISMATCH")
+        if not issues:
+            if view not in rules["views"]:
+                issues.append("VIEW_UNCONFIRMED")
+            elif row["submitted_view"] not in {"unknown", view}:
+                issues.append("SUBMITTED_VIEW_MISMATCH")
         photo_id = row["upload_id"]
         findings.append({"photo_id": photo_id, "view": view, "usable": not issues,
                          "issues": issues, "features": features})
