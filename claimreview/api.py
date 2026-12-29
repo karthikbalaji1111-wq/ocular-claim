@@ -19,7 +19,7 @@ from claimreview.config import ModelArtifactsUnavailable, Settings, load_rules
 from claimreview.db import audit, connect
 from claimreview.schema import (Assessment, ClaimInput, Disposition, DispositionResult, Identifier,
                                 EvidenceRevisionResult, ImportClaim, IntakeResult, PhotoAccess, QueueEntry, SupplementalEvidence)
-from claimreview.service import append_evidence, disposition, intake, visible_claim
+from claimreview.service import append_evidence, disposition, evidence_request_state, intake, visible_claim
 from claimreview.storage import MAX_REQUEST_BYTES, ObjectStore
 
 app = FastAPI(title="Claim Evidence Review", version="1.0.0")
@@ -245,15 +245,16 @@ def detail(claim_id: UUID, config: Config, actor: Actor):
             "SELECT id,upload_id,submitted_view,width,height,evidence_revision FROM photos WHERE claim_id=%s "
             "AND evidence_revision<=%s ORDER BY upload_id",
             (claim_id, claim["evidence_revision"])).fetchall()
-        job = conn.execute("SELECT status,attempts,last_error FROM jobs WHERE claim_id=%s AND kind='analysis' "
-                           "AND evidence_revision=%s", (claim_id, claim["evidence_revision"])).fetchone()
-        result = conn.execute("SELECT finding,created_at FROM assessments WHERE claim_id=%s AND evidence_revision=%s",
-                              (claim_id, claim["evidence_revision"])).fetchone()
         for field in ("input_digest", "owner", "tenant"):
             claim.pop(field)
         if actor.role == "claimant":
             claim.pop("history_flags")
-            return {"claim": claim, "photos": photos, "job": {"status": job["status"]}}
+            status, request = evidence_request_state(conn, claim_id, claim["evidence_revision"])
+            return {"claim": claim, "photos": photos, "job": {"status": status}, "evidence_request": request}
+        job = conn.execute("SELECT status,attempts,last_error FROM jobs WHERE claim_id=%s AND kind='analysis' "
+                           "AND evidence_revision=%s", (claim_id, claim["evidence_revision"])).fetchone()
+        result = conn.execute("SELECT finding,created_at FROM assessments WHERE claim_id=%s AND evidence_revision=%s",
+                              (claim_id, claim["evidence_revision"])).fetchone()
         events = conn.execute(
             "SELECT d.*,j.status AS delivery_status,j.attempts AS delivery_attempts,"
             "j.id AS delivery_job_id,j.last_error AS delivery_error "

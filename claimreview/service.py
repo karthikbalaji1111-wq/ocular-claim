@@ -110,6 +110,24 @@ def enqueue_analysis(conn, claim_id, evidence_revision, bundle, job_id=None):
     )
 
 
+def evidence_request_state(conn, claim_id, evidence_revision):
+    state = conn.execute(
+        "SELECT j.status, a.finding->>'status' AS assessment_status, "
+        "a.finding->'missing_views' AS missing_views, "
+        "(SELECT d.decision FROM dispositions d WHERE d.claim_id=j.claim_id AND d.evidence_revision=j.evidence_revision "
+        "ORDER BY d.revision DESC LIMIT 1) AS decision "
+        "FROM jobs j LEFT JOIN assessments a ON a.claim_id=j.claim_id AND a.evidence_revision=j.evidence_revision "
+        "WHERE j.claim_id=%s AND j.evidence_revision=%s AND j.kind='analysis'",
+        (claim_id, evidence_revision),
+    ).fetchone()
+    if not state:
+        return None, None
+    if (state["status"] not in {"succeeded", "failed"} or
+            (state["decision"] or state["assessment_status"]) != "MORE_EVIDENCE_REQUIRED"):
+        return state["status"], None
+    return state["status"], {"evidence_revision": evidence_revision, "requested_views": state["missing_views"] or []}
+
+
 def append_evidence(conn, store, principal, claim_id, key, payload, rules, bundle):
     claim = visible_claim(conn, principal, claim_id, for_update=True)
     operation = f"supplement:{claim_id}"
@@ -120,16 +138,8 @@ def append_evidence(conn, store, principal, claim_id, key, payload, rules, bundl
     evidence_revision = claim["evidence_revision"]
     if payload.expected_evidence_revision != evidence_revision:
         raise HTTPException(409, "Evidence changed. Reload before submitting.")
-    state = conn.execute(
-        "SELECT j.status, a.finding->>'status' AS assessment_status, "
-        "(SELECT d.decision FROM dispositions d WHERE d.claim_id=j.claim_id AND d.evidence_revision=j.evidence_revision "
-        "ORDER BY d.revision DESC LIMIT 1) AS decision "
-        "FROM jobs j LEFT JOIN assessments a ON a.claim_id=j.claim_id AND a.evidence_revision=j.evidence_revision "
-        "WHERE j.claim_id=%s AND j.evidence_revision=%s AND j.kind='analysis'",
-        (claim_id, evidence_revision),
-    ).fetchone()
-    if (not state or state["status"] not in {"succeeded", "failed"} or
-            (state["decision"] or state["assessment_status"]) != "MORE_EVIDENCE_REQUIRED"):
+    _, request = evidence_request_state(conn, claim_id, evidence_revision)
+    if request is None:
         raise HTTPException(409, "A request for more evidence is required before appending photos.")
     prior = conn.execute("SELECT upload_id FROM photos WHERE claim_id=%s", (claim_id,)).fetchall()
     if {p["upload_id"] for p in prior}.intersection(photo.id for photo in payload.photos):

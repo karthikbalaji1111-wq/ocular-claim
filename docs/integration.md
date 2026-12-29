@@ -30,6 +30,8 @@ Upload limits are six photos, 4 MiB original per photo, 34 MiB request, 32 to 40
 
 The insurer posts to `/api/v1/integrations/claims/{external_claim_id}/evidence`. The claimant or adjuster uses `/api/v1/claims/{claim_id}/evidence` under object-level authorization. The current evidence revision must be complete or terminal and have a request for more evidence. Send the expected revision and 1–6 new photos with source IDs that have not been used on this claim. Up to 24 accumulated photos are supported. The first evidence revision is 1. An exact repeat with the same request key returns the originally assigned revision. The latest disposition overrides the machine recommendation for determining whether supplemental evidence is requested.
 
+Claimants can read `GET /api/v1/claims/{claim_id}` to find the open `evidence_request`. It contains the current `evidence_revision` and `requested_views`, which can be empty for a human request without model suggestions. When supplemental evidence is unavailable, `evidence_request` is `null`. The response keeps internal review reasons and history flags private.
+
 ```json
 {
   "expected_evidence_revision": 1,

@@ -197,6 +197,49 @@ def test_real_supported_disposition_requires_and_records_device_confirmation(mon
             conn.execute("DELETE FROM claims WHERE id=%s", (claim_id,))
 
 
+def test_claimant_sees_requested_views_without_internal_findings(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from claimreview import api
+    from claimreview.schema import Disposition
+    from claimreview.service import disposition, enqueue_analysis
+
+    config = Settings(mode="demo", database_url=URL)
+    claim_id = uuid.uuid4()
+    migrate(config)
+    monkeypatch.setitem(api.app.dependency_overrides, api.settings, lambda: config)
+    try:
+        with connect(config) as conn:
+            conn.execute(
+                "INSERT INTO claims (id,tenant,owner,external_id,item,messages,history_flags,input_digest) "
+                "VALUES (%s,'demo','alex',%s,'laptop','[]','[\"repeat_claims_30d\"]','test')", (claim_id, str(claim_id)),
+            )
+            enqueue_analysis(conn, claim_id, 1, "evidence-request-test")
+            job = reserve(conn, "analysis", "evidence-request-test", "demo")
+            finding = {"status": "MORE_EVIDENCE_REQUIRED", "missing_views": ["screen_closeup"]}
+            assert finish(conn, job, 0.2, {"version": "test"}, "evidence-request-test", finding)
+
+        path = f"/api/v1/claims/{claim_id}"
+        headers = {"Authorization": "Bearer demo-claimant-alex"}
+        with TestClient(api.app) as client:
+            response = client.get(path, headers=headers)
+            assert response.status_code == 200
+            claim = response.json()
+            assert claim["evidence_request"] == {"evidence_revision": 1, "requested_views": ["screen_closeup"]}
+            assert "history_flags" not in claim["claim"] and "assessment" not in claim
+            assert client.get(path, headers={"Authorization": "Bearer demo-claimant-sam"}).status_code == 404
+
+            with connect(config) as conn:
+                actor = Principal("reviewer", "demo", "adjuster")
+                review = Disposition(decision="MANUAL_REVIEW", reason="Reviewed in the insurer's system.",
+                                     expected_revision=0)
+                disposition(conn, actor, claim_id, "close-request", review)
+            assert client.get(path, headers=headers).json()["evidence_request"] is None
+    finally:
+        with connect(config) as conn:
+            conn.execute("DELETE FROM claims WHERE id=%s", (claim_id,))
+
+
 def test_human_takeover_fences_an_active_analysis_and_stabilizes_outbox():
     import json
 
