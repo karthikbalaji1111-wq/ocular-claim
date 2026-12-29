@@ -19,12 +19,16 @@ def main():
     parser.add_argument("--api", required=True)
     parser.add_argument("--tenant", required=True)
     parser.add_argument("--expected", choices=OUTCOMES, required=True)
+    parser.add_argument("--confirm-device-match", action="store_true",
+                        help="Attest that the fixture photos show the insured sandbox device")
     parser.add_argument("--timeout", type=int, default=180)
     args = parser.parse_args()
     importer = os.getenv("STAGING_IMPORT_TOKEN")
     adjuster = os.getenv("STAGING_ADJUSTER_TOKEN")
     if not https_endpoint(args.api) or not importer or not adjuster or args.timeout < 1:
         parser.error("Supply an HTTPS staging origin, valid timeout and both staging tokens")
+    if args.expected == "SUPPORTED" and not args.confirm_device_match:
+        parser.error("Check the fixture's device identity and supply --confirm-device-match for SUPPORTED")
     payload = ImportClaim.model_validate_json(args.claim.read_bytes()).model_dump(mode="json")
     payload["external_claim_id"] = f"STAGE-VALIDATION-{uuid4().hex[:12]}"
     base = args.api.rstrip("/")
@@ -54,7 +58,8 @@ def main():
     if not isinstance(image, bytes) or not image.startswith(b"\x89PNG\r\n\x1a\n"):
         raise SystemExit("Protected photo did not yield normalized PNG evidence")
     decision = {"decision": args.expected, "reason": "Authorized staging verification of evidence workflow.",
-                "expected_evidence_revision": detail["claim"]["evidence_revision"], "expected_revision": 0}
+                "expected_evidence_revision": detail["claim"]["evidence_revision"], "expected_revision": 0,
+                "device_match_confirmed": args.confirm_device_match}
     event = request(base, path + "/dispositions", adjuster, decision, "staging-disposition", expected=202)
     checked = until(lambda: request(base, path, adjuster),
                     lambda row: bool(row["dispositions"]) and row["dispositions"][0]["delivery_status"]

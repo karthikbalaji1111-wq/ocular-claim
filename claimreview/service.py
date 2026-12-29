@@ -147,18 +147,22 @@ def append_evidence(conn, store, principal, claim_id, key, payload, rules, bundl
     return revision
 
 
-def disposition(conn, principal, claim_id, key, payload):
+def disposition(conn, principal, claim_id, key, payload, *, require_device_confirmation=False):
     claim = visible_claim(conn, principal, claim_id, for_update=True)
     operation = f"disposition:{claim_id}"
     body = payload.model_dump()
     if not body["human_only"]:
         body.pop("human_only")
+    if not body["device_match_confirmed"]:
+        body.pop("device_match_confirmed")
     if body["expected_evidence_revision"] == 1:
         body.pop("expected_evidence_revision")  # Preserve existing revision-one request digests.
     request_digest = digest(body)
     original = prior_request(conn, principal, operation, key, request_digest)
     if original:
         return original
+    if require_device_confirmation and payload.decision == "SUPPORTED" and not payload.device_match_confirmed:
+        raise HTTPException(422, "Confirm that the photos show the insured device before recording support.")
     evidence_revision = claim["evidence_revision"]
     if evidence_revision != payload.expected_evidence_revision:
         raise HTTPException(409, "Evidence changed. Reload before submitting.")
@@ -194,14 +198,16 @@ def disposition(conn, principal, claim_id, key, payload):
     overrides = bool(assessment and payload.decision != assessment["finding"]["status"])
     conn.execute(
         "INSERT INTO dispositions (id, claim_id, revision, actor, decision, reason, overrides, "
-        "evidence_revision, assessment_available, event_schema_version) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,2)",
+        "evidence_revision, assessment_available, event_schema_version, device_match_confirmed) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,2,%s)",
         (identifier, claim_id, previous + 1, principal.subject, payload.decision, payload.reason, overrides,
-         evidence_revision, assessment is not None),
+         evidence_revision, assessment is not None, payload.device_match_confirmed),
     )
     conn.execute("INSERT INTO jobs (id,claim_id,kind,event_id,evidence_revision) VALUES (%s,%s,'delivery',%s,%s)",
                  (uuid.uuid4(), claim_id, identifier, evidence_revision))
     audit(conn, claim_id, principal.subject, "disposition_recorded",
           {"revision": previous + 1, "decision": payload.decision, "overrides": overrides,
-           "evidence_revision": evidence_revision, "assessment_available": assessment is not None})
+           "evidence_revision": evidence_revision, "assessment_available": assessment is not None,
+           "device_match_confirmed": payload.device_match_confirmed})
     remember_request(conn, principal, operation, key, request_digest, identifier)
     return identifier

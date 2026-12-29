@@ -40,6 +40,8 @@ The insurer posts to `/api/v1/integrations/claims/{external_claim_id}/evidence`.
 
 Success returns `202 {"evidence_revision": 2}`. A stale evidence revision or a closed evidence request returns 409. When recording an adjuster disposition, send `expected_evidence_revision` with `expected_revision` to protect against concurrent evidence changes. If analysis is still pending, an adjuster can explicitly take over with `human_only: true`. That supersedes the queued or running inference job without deleting the submitted photos.
 
+In real mode, the adjuster must confirm that the photos show the insured device before recording a `SUPPORTED` disposition. Pass `device_match_confirmed: true` after reviewing that link. The service returns 422 for a new supported disposition without confirmation. The confirmation stays with that disposition and its audit record. It does not change the versioned outbound event format.
+
 ## Outbound evidence review event
 
 Every adjuster disposition creates an immutable revision and delivery event. Persist the event ID and body digest atomically with processing, then acknowledge completion with HTTP 200, 201 or 204. Return one of those codes for an exact duplicate of a completed event, including a retry after the previous response was lost. Return 202 while the event is still pending and 409 for a conflicting body with the same event ID. Apply revisions in order per external claim and treat any stale revision as already processed if its ID was recorded.

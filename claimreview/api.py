@@ -273,7 +273,7 @@ def detail(claim_id: UUID, config: Config, actor: Actor):
 def review(claim_id: UUID, payload: Disposition, key: Key, config: Config, actor: Actor):
     require(actor, "adjuster")
     with connect(config) as conn:
-        event = disposition(conn, actor, claim_id, key, payload)
+        event = disposition(conn, actor, claim_id, key, payload, require_device_confirmation=not config.demo)
     return {"event_id": str(event)}
 
 

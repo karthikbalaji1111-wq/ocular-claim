@@ -55,6 +55,7 @@ class Disposition(Payload):
     expected_revision: int = Field(ge=0)
     expected_evidence_revision: int = Field(default=1, gt=0)
     human_only: bool = False
+    device_match_confirmed: bool = False
 
 
 class SupplementalEvidence(Payload):

@@ -460,6 +460,15 @@ label {
   font-weight:720;
 }
 
+.device-confirmation {
+  display:flex;
+  align-items:flex-start;
+}
+
+.device-confirmation input {
+  width:auto;
+}
+
 select,textarea,input {
   width:100%;
   border:1px solid #c7d6ce;

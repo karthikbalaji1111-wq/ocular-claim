@@ -154,6 +154,49 @@ def test_intake_queues_the_declared_bundle_when_model_files_are_unavailable(monk
             conn.execute("DELETE FROM claims WHERE tenant='sandbox' AND external_id=%s", (external_id,))
 
 
+def test_real_supported_disposition_requires_and_records_device_confirmation(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from claimreview import api
+    from claimreview.service import enqueue_analysis
+
+    config = Settings(mode="real", database_url=URL, deployment_tenant="sandbox")
+    claim_id = uuid.uuid4()
+    actor = Principal("reviewer", "sandbox", "adjuster")
+    migrate(config)
+    monkeypatch.setitem(api.app.dependency_overrides, api.settings, lambda: config)
+    monkeypatch.setitem(api.app.dependency_overrides, api.principal, lambda: actor)
+    try:
+        with connect(config) as conn:
+            conn.execute(
+                "INSERT INTO claims (id,tenant,owner,external_id,item,messages,history_flags,input_digest) "
+                "VALUES (%s,'sandbox','alex',%s,'laptop','[]','[]','test')", (claim_id, str(claim_id)),
+            )
+            enqueue_analysis(conn, claim_id, 1, "test-approved")
+        path = f"/api/v1/claims/{claim_id}/dispositions"
+        headers = {"Idempotency-Key": "device-confirmation"}
+        review = {"decision": "SUPPORTED", "reason": "Checked the covered device against the submitted evidence.",
+                  "expected_revision": 0, "human_only": True}
+        with TestClient(api.app) as client:
+            rejected = client.post(path, json=review, headers=headers)
+            assert rejected.status_code == 422
+            assert "insured device" in rejected.json()["detail"]
+            review["device_match_confirmed"] = True
+            result = client.post(path, json=review, headers=headers)
+            assert result.status_code == 202
+            repeated = client.post(path, json=review, headers=headers)
+            assert repeated.status_code == 202 and repeated.json() == result.json()
+            detail = client.get(f"/api/v1/claims/{claim_id}")
+            assert detail.json()["dispositions"][0]["device_match_confirmed"] is True
+        with connect(config) as conn:
+            audit = conn.execute("SELECT details FROM audit WHERE claim_id=%s AND action='disposition_recorded'",
+                                 (claim_id,)).fetchone()
+            assert audit["details"]["device_match_confirmed"] is True
+    finally:
+        with connect(config) as conn:
+            conn.execute("DELETE FROM claims WHERE id=%s", (claim_id,))
+
+
 def test_human_takeover_fences_an_active_analysis_and_stabilizes_outbox():
     import json
 

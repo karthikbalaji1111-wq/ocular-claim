@@ -67,7 +67,7 @@ After preflight, use approved sandbox records and credentials to test the receiv
 
 ```sh
 python -m scripts.staging_smoke approved-sandbox-claim.json \
-  --api https://claims-sandbox.example.com --tenant insurer-sandbox --expected SUPPORTED
+  --api https://claims-sandbox.example.com --tenant insurer-sandbox --expected SUPPORTED --confirm-device-match
 ```
 
 Set `STAGING_IMPORT_TOKEN` and `STAGING_ADJUSTER_TOKEN` in the command environment from the sandbox secret source. Confirm the reported event ID with the sandbox receiver. Run separate negative tests for wrong-tenant access, revoked credentials, unavailable weights, and receiver retries.

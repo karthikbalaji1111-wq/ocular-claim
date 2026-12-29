@@ -17,7 +17,7 @@ type Evidence = {
 };
 type DispositionEntry = {
   id: string; revision: number; evidence_revision: number; assessment_available: boolean;
-  decision: Decision; reason: string; actor: string; overrides: boolean;
+  decision: Decision; reason: string; actor: string; overrides: boolean; device_match_confirmed: boolean;
   delivery_status: string; delivery_attempts: number; delivery_job_id: string; delivery_error: string | null;
 };
 type Detail = {
@@ -109,12 +109,16 @@ function PhotoCard({ photo, claimId, token, evidence }: { photo: Photo; claimId:
   </figure>;
 }
 
-function ReviewForm({ claimId, detail, token, onSaved }: { claimId: string; detail: Detail; token: string; onSaved: () => void }) {
+function ReviewForm({ claimId, detail, token, realMode, onSaved }: {
+  claimId: string; detail: Detail; token: string; realMode: boolean; onSaved: () => void;
+}) {
   const latest = detail.dispositions[0];
   const failedDelivery = detail.dispositions.find((entry) => entry.delivery_status === "failed");
   const pendingDelivery = detail.dispositions.find((entry) =>
     entry.delivery_status !== "failed" && entry.delivery_error === "INSURER_CONFIRMATION_PENDING");
   const [decision, setDecision] = useState<Decision>(detail.assessment?.status ?? "MANUAL_REVIEW");
+  const [deviceConfirmed, setDeviceConfirmed] = useState(false);
+  const needsDeviceConfirmation = realMode && decision === "SUPPORTED";
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [takeover, setTakeover] = useState(false);
@@ -126,7 +130,8 @@ function ReviewForm({ claimId, detail, token, onSaved }: { claimId: string; deta
     setBusy(true);
     setError("");
     const body = JSON.stringify({ decision, reason: reason.trim(), expected_revision: latest?.revision ?? 0,
-      expected_evidence_revision: detail.claim.evidence_revision, human_only: awaitingAnalysis && takeover });
+      expected_evidence_revision: detail.claim.evidence_revision, human_only: awaitingAnalysis && takeover,
+      device_match_confirmed: needsDeviceConfirmation && deviceConfirmed });
     const key = request?.body === body ? request.key : crypto.randomUUID();
     setRequest({ body, key });
     try {
@@ -157,11 +162,15 @@ function ReviewForm({ claimId, detail, token, onSaved }: { claimId: string; deta
       <label>Decision<select aria-label="Decision" value={decision} onChange={(event) => setDecision(event.target.value as Decision)}>
         {decisions.map((value) => <option key={value} value={value}>{human(value)}</option>)}
       </select></label>
+      {needsDeviceConfirmation && <label className="device-confirmation">
+        <input type="checkbox" required checked={deviceConfirmed} onChange={(event) => setDeviceConfirmed(event.target.checked)} />
+        I verified that the submitted photos show the device insured under this claim.
+      </label>}
       <label>{detail.assessment && decision !== detail.assessment.status ? "Override reason" : "Decision reason"}
         <textarea required maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)}
           placeholder="Record the evidence behind your decision." />
       </label>
-      <button className="primary" type="submit" disabled={busy || !reason.trim()}>{busy ? "Saving…" : "Record disposition"}</button>
+      <button className="primary" type="submit" disabled={busy || !reason.trim() || (needsDeviceConfirmation && !deviceConfirmed)}>{busy ? "Saving…" : "Record disposition"}</button>
       {error && <p role="alert" className="error">{error}</p>}
       {awaitingAnalysis && <button type="button" className="text-button" onClick={() => setTakeover(false)}>Wait for analysis</button>}
     </form> : awaitingAnalysis ? <button className="text-button" onClick={() => setTakeover(true)}>Start human-only review</button> :
@@ -171,12 +180,15 @@ function ReviewForm({ claimId, detail, token, onSaved }: { claimId: string; deta
         <b>Revision {entry.revision} · {human(entry.decision)}{entry.overrides ? " · Override" : ""}</b>
         <p>{entry.reason}</p><small>Evidence revision {entry.evidence_revision} · {entry.assessment_available ? "With machine assessment" : "Human-only review"} · {entry.actor} · Export {human(entry.delivery_status)} · {entry.delivery_attempts} attempts</small>
         {entry.delivery_error && <small>{human(entry.delivery_error)}</small>}
+        {entry.device_match_confirmed && <small>Insured device confirmed by adjuster</small>}
       </article>)}
     </details>}
   </section>;
 }
 
-function ClaimView({ claimId, detail, token, onSaved }: { claimId: string; detail: Detail; token: string; onSaved: () => void }) {
+function ClaimView({ claimId, detail, token, realMode, onSaved }: {
+  claimId: string; detail: Detail; token: string; realMode: boolean; onSaved: () => void;
+}) {
   const evidence = detail.assessment;
   return <div className="claim-view">
     <header className="claim-header">
@@ -244,7 +256,7 @@ function ClaimView({ claimId, detail, token, onSaved }: { claimId: string; detai
           <p>{finding.explanation ?? human(finding.reasons[0]?.reason ?? "Unavailable")}</p>
         </details>)}
       </section>}
-      <ReviewForm key={`${claimId}:${detail.claim.evidence_revision}:${evidence?.status}:${detail.dispositions[0]?.revision}`} claimId={claimId} detail={detail} token={token} onSaved={onSaved} />
+      <ReviewForm key={`${claimId}:${detail.claim.evidence_revision}:${evidence?.status}:${detail.dispositions[0]?.revision}`} claimId={claimId} detail={detail} token={token} realMode={realMode} onSaved={onSaved} />
     </div>
   </div>;
 }
@@ -464,7 +476,7 @@ function App() {
       </aside>
       <main className="main-content">
         {error && <p role="alert" className="error">{error}</p>}
-        {active && detail ? <ClaimView claimId={active} detail={detail} token={token} onSaved={() => setRefresh((value) => value + 1)} /> :
+        {active && detail ? <ClaimView claimId={active} detail={detail} token={token} realMode={session.mode === "real"} onSaved={() => setRefresh((value) => value + 1)} /> :
           <div className="empty panel"><h1>{active ? "Opening claim…" : "No claims in the queue"}</h1>
             {!active && session.mode === "demo" && <p>Load the synthetic sample claims to start a review.</p>}</div>}
       </main>
