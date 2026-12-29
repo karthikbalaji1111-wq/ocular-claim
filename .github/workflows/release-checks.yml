@@ -22,10 +22,11 @@ jobs:
       - name: Reject high-severity dependency advisories in the web build tree
         run: npm --prefix web audit --audit-level=high
       - name: Build from locked dependencies
+        id: build
         run: |
-          docker build --build-arg REQUIRE_LOCKS=1 --target api -t claimreview-api:candidate .
-          docker build --build-arg REQUIRE_LOCKS=1 --target worker -t claimreview-worker:candidate .
-          docker build --build-arg REQUIRE_LOCKS=1 -t claimreview-web:candidate web
+          docker build --pull --build-arg REQUIRE_LOCKS=1 --target api -t claimreview-api:candidate .
+          docker build --pull --build-arg REQUIRE_LOCKS=1 --target worker -t claimreview-worker:candidate .
+          docker build --pull --build-arg REQUIRE_LOCKS=1 -t claimreview-web:candidate web
           mkdir -p artifacts
           docker image inspect --format '{{.RepoTags}} {{.Id}}'             claimreview-api:candidate claimreview-worker:candidate claimreview-web:candidate > artifacts/image-ids.txt
       - name: Exercise the candidate model image without network access
@@ -38,24 +39,28 @@ jobs:
           npx --prefix web playwright install --with-deps chromium
           npm --prefix web run test:e2e
       - name: Generate API SBOM
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: aquasecurity/trivy-action@v0.35.0
         with:
           image-ref: claimreview-api:candidate
           format: cyclonedx
           output: artifacts/api.sbom.json
       - name: Generate worker SBOM
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: aquasecurity/trivy-action@v0.35.0
         with:
           image-ref: claimreview-worker:candidate
           format: cyclonedx
           output: artifacts/worker.sbom.json
       - name: Generate web SBOM
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: aquasecurity/trivy-action@v0.35.0
         with:
           image-ref: claimreview-web:candidate
           format: cyclonedx
           output: artifacts/web.sbom.json
       - name: Scan API image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: aquasecurity/trivy-action@v0.35.0
         with:
           image-ref: claimreview-api:candidate
@@ -63,6 +68,7 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "1"
       - name: Scan worker image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: aquasecurity/trivy-action@v0.35.0
         with:
           image-ref: claimreview-worker:candidate
@@ -70,6 +76,7 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "1"
       - name: Scan web image
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: aquasecurity/trivy-action@v0.35.0
         with:
           image-ref: claimreview-web:candidate
