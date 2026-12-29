@@ -51,7 +51,9 @@ services:
 
   insurer:
     build: {context: ., target: api}
-    environment: *app
+    environment:
+      <<: *app
+      MOCK_INSURER_ACK_DELAY_SECONDS: ${MOCK_INSURER_ACK_DELAY_SECONDS:-0}
     command: ["uvicorn", "claimreview.mock_insurer:app", "--host", "0.0.0.0", "--no-access-log"]
     depends_on:
       migrate: {condition: service_completed_successfully}

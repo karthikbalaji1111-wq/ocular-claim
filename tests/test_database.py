@@ -316,3 +316,44 @@ def test_human_takeover_fences_an_active_analysis_and_stabilizes_outbox():
         insurer.close()
         with connect(config) as conn:
             conn.execute("DELETE FROM claims WHERE id=%s", (claim_id,))
+
+
+def test_mock_insurer_keeps_pending_events_idempotent(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from claimreview.mock_insurer import app, ensure_table
+    from claimreview.schema import ReviewEvent
+
+    monkeypatch.setenv("APP_MODE", "demo")
+    monkeypatch.setenv("INSURER_RESULTS_TOKEN", "synthetic-receiver-token")
+    monkeypatch.setenv("MOCK_INSURER_ACK_DELAY_SECONDS", "90")
+    monkeypatch.setenv("DATABASE_URL", URL)
+    event_id = str(uuid.uuid4())
+    event = ReviewEvent.model_validate({
+        "schema_version": 2, "event_type": "claim.evidence_review.recorded", "event_id": event_id,
+        "tenant": "demo", "external_claim_id": "test-receipt", "revision": 1, "analysis_status": "unavailable",
+        "review": {"decision": "MANUAL_REVIEW", "reason": "Synthetic manual disposition", "overrides": False,
+                   "adjuster_id": "demo-reviewer", "recorded_at": "2026-12-29T00:00:00Z"},
+        "assessment": None,
+    }).wire_payload()
+    headers = {"Authorization": "Bearer synthetic-receiver-token", "Idempotency-Key": event_id}
+    receipt_path = f"/reviews/{event_id}"
+    config = Settings()
+    with connect(config) as conn:
+        ensure_table(conn)
+    try:
+        with TestClient(app) as client:
+            first = client.post("/reviews", json=event, headers=headers)
+            assert first.status_code == 202 and 0 < int(first.headers["Retry-After"]) <= 90
+            assert client.post("/reviews", json=event, headers=headers).status_code == 202
+            assert client.get(receipt_path, headers=headers).status_code == 404
+            conflict = {**event, "external_claim_id": "another-claim"}
+            assert client.post("/reviews", json=conflict, headers=headers).status_code == 409
+
+            with connect(config) as conn:
+                conn.execute("UPDATE mock_receipts SET available_at=now() WHERE id=%s", (event_id,))
+            assert client.post("/reviews", json=event, headers=headers).status_code == 200
+            assert client.get(receipt_path, headers=headers).json() == event
+    finally:
+        with connect(config) as conn:
+            conn.execute("DELETE FROM mock_receipts WHERE id=%s", (event_id,))

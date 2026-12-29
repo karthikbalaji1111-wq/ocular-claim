@@ -18,6 +18,8 @@ jobs:
       - run: pip install -r requirements-test.txt
       - run: python -m pytest
       - name: Run both end-to-end API and insurer smoke paths
+        env:
+          MOCK_INSURER_ACK_DELAY_SECONDS: "3"
         run: sh scripts/check_demo.sh
       - run: python -m scripts.demo seed
       - uses: actions/setup-node@v4
