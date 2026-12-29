@@ -32,6 +32,8 @@ python -m scripts.text_model \
 
 This creates a small T5 model and its tokenizer locally. It selects the checkpoint by validation loss and reports the number of JSON outputs and exact target matches for each task on the held-out split. The synthetic conversations have a limited vocabulary and scope. Use these results as a development baseline.
 
+See the [first trained synthetic baseline](synthetic-baseline-2026-12-29.md) for detector, view, text, and fused-workflow results and artifact fingerprints.
+
 ## Detector dataset
 
 Use one JSON object per line. Paths are relative to the manifest. Specify pixel-coordinate boxes `[left, top, right, bottom]` over losslessly normalized, EXIF-oriented photos, with exclusive right and bottom image boundaries.
