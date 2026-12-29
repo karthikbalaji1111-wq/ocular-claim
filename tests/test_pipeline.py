@@ -101,6 +101,7 @@ def test_partial_conversation_preserves_valid_findings_and_requires_manual_revie
 
     assert result["status"] == "MANUAL_REVIEW"
     assert result["text_extraction_status"] == "unavailable"
+    assert result["reasons"][0]["reason"] == "CONVERSATION_EXTRACTION_INCOMPLETE"
     assert result["conversation"]["damage"] == "screen_crack"
     assert result["conversation"]["message_ids"] == ["m-01"]
     assert result["visual_findings"]["screen_crack"]["observation"] == "LOCALIZED"

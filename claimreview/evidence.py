@@ -4,6 +4,7 @@ from io import BytesIO
 REASONS = {
     "UNSUPPORTED_REPORTED_DAMAGE": "The reported damage needs an adjuster with the appropriate expertise.",
     "REPORTED_DAMAGE_UNCLEAR": "The conversation does not identify a single supported damage type.",
+    "CONVERSATION_EXTRACTION_INCOMPLETE": "Review the full conversation because one or more claimant messages could not be interpreted.",
     "REPORTED_ITEM_MISMATCH": "The reported item and the evidence requirements disagree.",
     "REQUIRED_VIEWS_MISSING": "One or more required views were missing, unusable, or unconfirmed.",
     "DAMAGE_LOCALIZED": "The highlighted region shows visual evidence of the reported damage.",
@@ -55,13 +56,15 @@ def visual_findings(rules, photos, detections):
     return findings
 
 
-def assess(rules, item, conversation, photos, detections):
+def assess(rules, item, conversation, photos, detections, *, text_complete=True):
     visual = visual_findings(rules, photos, detections)
     damage = conversation["damage"]
     rule = rules["damage"].get(damage)
     messages = conversation["message_ids"]
     inspected = sorted(photo["photo_id"] for photo in photos if photo["usable"])
-    if damage is None:
+    if not text_complete:
+        status, reason, refs, missing = "MANUAL_REVIEW", "CONVERSATION_EXTRACTION_INCOMPLETE", inspected, []
+    elif damage is None:
         status, reason, refs, missing = "MANUAL_REVIEW", "REPORTED_DAMAGE_UNCLEAR", [], []
     elif rule is None:
         status, reason, refs, missing = "MANUAL_REVIEW", "UNSUPPORTED_REPORTED_DAMAGE", [], []
@@ -132,8 +135,7 @@ def analyze(claim, photos, store, models, rules, settings):
                 detections.append({"photo_id": photo_id, "damage_class": damage, "bbox": box,
                                    "confidence": confidence, "model_version": settings.versions["detector"]})
     conversation, text_status = models.extract(claim["messages"], sorted(rules["damage"]))
-    decision_report = conversation if text_status else {**conversation, "damage": None}
-    result = assess(rules, claim["item"], decision_report, findings, detections)
+    result = assess(rules, claim["item"], conversation, findings, detections, text_complete=text_status)
     try:
         explanation = validated_explanation(models.explain(result), result) if text_status else None
     except Exception:

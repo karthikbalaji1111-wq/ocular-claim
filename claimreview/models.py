@@ -132,7 +132,9 @@ class TorchModels:
                 ):
                     raise ValueError("Invalid claim extraction")
                 rows.append((message["id"], row))
-            except (ValueError, TypeError, RuntimeError):
+            except RuntimeError:
+                return merge_reports(rows), False
+            except (ValueError, TypeError):
                 complete = False
         return merge_reports(rows), complete
 
