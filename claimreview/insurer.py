@@ -71,8 +71,13 @@ class InsurerClient:
             headers = {"Authorization": f"Bearer {token}", "Idempotency-Key": event["event_id"]}
             with self.client.stream("POST", self.settings.insurer_url, json=event, headers=headers) as response:
                 status = response.status_code
-                if response.is_success:
+                if status in {200, 201, 204}:
                     return
+                if status == 202:
+                    raise DeliveryError("INSURER_CONFIRMATION_PENDING", True,
+                                        retry_after_seconds(response.headers.get("Retry-After")))
+                if response.is_success:
+                    raise DeliveryError("INSURER_ACKNOWLEDGMENT_UNRECOGNIZED", False)
                 if status == 401 and self.settings.insurer_token_url and not refresh:
                     self.token = None
                     continue

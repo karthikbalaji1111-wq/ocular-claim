@@ -42,7 +42,7 @@ Success returns `202 {"evidence_revision": 2}`. A stale evidence revision or a c
 
 ## Outbound evidence review event
 
-Every adjuster disposition creates an immutable revision and delivery event. A receiver should persist the event ID and body digest atomically with processing, then return 2xx. An exact duplicate returns 2xx, including a duplicate after the previous response was lost. A conflicting body for the same event ID returns 409. Apply revisions in order per external claim and treat any stale revision as already processed if its ID was recorded.
+Every adjuster disposition creates an immutable revision and delivery event. Persist the event ID and body digest atomically with processing, then acknowledge completion with HTTP 200, 201 or 204. Return one of those codes for an exact duplicate of a completed event, including a retry after the previous response was lost. Return 202 while the event is still pending and 409 for a conflicting body with the same event ID. Apply revisions in order per external claim and treat any stale revision as already processed if its ID was recorded.
 
 ```json
 {
@@ -72,7 +72,7 @@ Every adjuster disposition creates an immutable revision and delivery event. A r
 }
 ```
 
-The worker posts to `INSURER_RESULTS_URL` and uses either `INSURER_RESULTS_TOKEN` or OAuth client credentials. For OAuth set `INSURER_TOKEN_URL`, `INSURER_CLIENT_ID`, `INSURER_CLIENT_SECRET`, and optional `INSURER_SCOPE`. The token endpoint must use HTTPS. A 401 refreshes an OAuth token once with the same event ID and payload. The receiver's `Retry-After` delay is honored for retryable responses, up to one hour. Transport errors, 408, 425, 429 and 5xx are retried with bounded exponential delay and jitter for at most five attempts. Other responses stop retries. Delivery uses `Idempotency-Key: <event_id>`, and the worker snapshots the exact event body before the first outbound request. A terminal failure blocks later revisions until reconciliation.
+The worker posts to `INSURER_RESULTS_URL` and uses either `INSURER_RESULTS_TOKEN` or OAuth client credentials. For OAuth set `INSURER_TOKEN_URL`, `INSURER_CLIENT_ID`, `INSURER_CLIENT_SECRET`, and optional `INSURER_SCOPE`. The token endpoint must use HTTPS. A 401 refreshes an OAuth token once with the same event ID and payload. The receiver's `Retry-After` delay is honored for retryable responses, up to one hour. Transport errors and HTTP 202, 408, 425, 429 and 5xx are retried with bounded exponential delay and jitter for at most five attempts. An HTTP 202 is recorded as `INSURER_CONFIRMATION_PENDING`. The receiver must support safe replay of the POST and return a completion acknowledgment once the event has been processed. Delivery uses `Idempotency-Key: <event_id>`, and the worker snapshots the exact event body before the first outbound request. A terminal failure blocks later revisions until reconciliation.
 
 Each deployment enforces one `DEPLOYMENT_TENANT` and approved HTTPS receiver. Version 2 receivers must accept a human disposition with `analysis_status: "unavailable"` and `assessment: null`. Treat carried-over v1 events as the legacy single-tenant format. Existing v1 deliveries retain their original shape when retried.
 

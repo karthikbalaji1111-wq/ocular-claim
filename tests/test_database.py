@@ -106,14 +106,29 @@ def test_inference_bundle_fencing_and_stable_human_only_export():
 
 
 def test_human_takeover_fences_an_active_analysis_and_stabilizes_outbox():
+    import json
+
+    import httpx
+
+    from claimreview.insurer import InsurerClient
     from claimreview.schema import Disposition
     from claimreview.service import disposition, enqueue_analysis
-    from claimreview.worker import snapshot_event
+    from claimreview.worker import process, snapshot_event
 
-    config = Settings(database_url=URL)
+    config = Settings(mode="demo", database_url=URL, insurer_url="https://sandbox.example/reviews",
+                      insurer_token="synthetic")
     migrate(config)
     claim_id = uuid.uuid4()
     actor = Principal("operator", "test", "adjuster")
+    requests = []
+
+    def receiver(request):
+        requests.append((request.headers["Idempotency-Key"], json.loads(request.content)))
+        if len(requests) == 1:
+            return httpx.Response(202, headers={"Retry-After": "90"})
+        return httpx.Response(201)
+
+    insurer = InsurerClient(config, httpx.MockTransport(receiver))
     try:
         with connect(config) as conn:
             conn.execute(
@@ -137,15 +152,27 @@ def test_human_takeover_fences_an_active_analysis_and_stabilizes_outbox():
             event = snapshot_event(conn, delivery)
             assert event[0]["analysis_status"] == "unavailable"
             assert event[0]["event_id"] == str(event_id)
-            assert fail(conn, delivery, 1.0, "NETWORK", retry_delay=0)["status"] == "queued"
+        process(config, None, None, None, None, delivery, insurer)
         with connect(config) as conn:
+            status = conn.execute("SELECT status,last_error,available_at>now() AS deferred FROM jobs WHERE id=%s",
+                                  (delivery["id"],)).fetchone()
+            assert status == {"status": "queued", "last_error": "INSURER_CONFIRMATION_PENDING", "deferred": True}
+            assert not conn.execute("SELECT 1 FROM audit WHERE claim_id=%s AND action='review_exported'",
+                                    (claim_id,)).fetchone()
+            conn.execute("UPDATE jobs SET available_at=now() WHERE id=%s", (delivery["id"],))
             retry = reserve(conn, "delivery")
             assert retry["id"] == delivery["id"]
             assert snapshot_event(conn, retry) == event
-            assert finish(conn, retry, 0.5, None, None, None)
+        process(config, None, None, None, None, retry, insurer)
+        with connect(config) as conn:
             outcomes = conn.execute("SELECT outcome FROM job_attempts WHERE job_id=%s ORDER BY attempt_no",
                                     (delivery["id"],)).fetchall()
             assert [row["outcome"] for row in outcomes] == ["retry", "succeeded"]
+            assert conn.execute("SELECT status,last_error FROM jobs WHERE id=%s", (delivery["id"],)).fetchone() == {
+                "status": "succeeded", "last_error": None,
+            }
+        assert requests == [(str(event_id), event[0])] * 2
     finally:
+        insurer.close()
         with connect(config) as conn:
             conn.execute("DELETE FROM claims WHERE id=%s", (claim_id,))

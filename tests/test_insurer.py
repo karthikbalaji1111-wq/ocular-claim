@@ -53,6 +53,14 @@ class InsurerAdapterTests(unittest.TestCase):
             client.send({"event_id": "sample"})
         self.assertFalse(redirected.exception.retryable)
 
+    def test_unrecognized_success_status_does_not_complete_delivery(self):
+        settings = self.config(insurer_token="synthetic")
+        client = InsurerClient(settings, httpx.MockTransport(lambda _: httpx.Response(207)))
+        self.addCleanup(client.close)
+        with self.assertRaisesRegex(DeliveryError, "INSURER_ACKNOWLEDGMENT_UNRECOGNIZED") as rejected:
+            client.send({"event_id": "sample"})
+        self.assertFalse(rejected.exception.retryable)
+
     def test_invalid_token_response_is_not_forwarded(self):
         settings = self.config(insurer_token_url="https://id.example/token", insurer_client_id="reviewer",
                                insurer_client_secret="synthetic-secret")
