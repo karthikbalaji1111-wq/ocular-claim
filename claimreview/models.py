@@ -120,10 +120,11 @@ class TorchModels:
 
     def extract(self, messages, classes):
         rows = []
-        try:
-            for message in messages:
-                if message["role"] != "claimant":
-                    continue
+        complete = True
+        for message in messages:
+            if message["role"] != "claimant":
+                continue
+            try:
                 row = self.generate(extraction_prompt(message["text"], classes))
                 if not isinstance(row, dict) or set(row) != {"item", "damage", "cause"} or any(
                     value is not None and (not isinstance(value, str) or not re.fullmatch(
@@ -131,9 +132,9 @@ class TorchModels:
                 ):
                     raise ValueError("Invalid claim extraction")
                 rows.append((message["id"], row))
-        except (ValueError, TypeError, RuntimeError):
-            return merge_reports([]), False
-        return merge_reports(rows), True
+            except (ValueError, TypeError, RuntimeError):
+                complete = False
+        return merge_reports(rows), complete
 
     def explain(self, result):
         return self.generate(explanation_prompt(result["reasons"]))

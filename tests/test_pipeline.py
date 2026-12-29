@@ -8,7 +8,7 @@ import pytest
 from claimreview.api import app, settings
 from claimreview.config import Settings, load_rules
 from claimreview.evidence import analyze
-from claimreview.models import DemoModels
+from claimreview.models import DemoModels, TorchModels
 from claimreview.schema import Assessment, Photo
 from claimreview.storage import prepare_photo
 from scripts.demo import cases
@@ -78,6 +78,32 @@ def test_explanation_failure_preserves_structured_findings():
     assert result["status"] == "SUPPORTED"
     assert result["detections"]
     assert result["explanation"] is None
+    assert result["explanation_status"] == "unavailable"
+
+
+def test_partial_conversation_preserves_valid_findings_and_requires_manual_review():
+    class PartialReport(DemoModels):
+        extract = TorchModels.extract
+
+        def generate(self, prompt):
+            if "Actually" in prompt:
+                raise ValueError("Could not interpret correction")
+            return {"item": "laptop", "damage": "screen_crack", "cause": "drop"}
+
+    entry = cases()[0]
+    messages = [*entry["messages"], {"role": "claimant", "id": "m-02", "text": "Actually, these photos may be from my old laptop."}]
+    rows = [{"storage_key": photo["id"], "upload_id": photo["id"], "submitted_view": photo["view"]}
+            for photo in entry["photos"]]
+    objects = {photo["id"]: base64.b64decode(photo["content_base64"]) for photo in entry["photos"]}
+    config = Settings(mode="demo")
+    result = analyze({"item": "laptop", "messages": messages, "history_flags": []}, rows, objects,
+                     PartialReport(), load_rules(config.rules_path), config)
+
+    assert result["status"] == "MANUAL_REVIEW"
+    assert result["text_extraction_status"] == "unavailable"
+    assert result["conversation"]["damage"] == "screen_crack"
+    assert result["conversation"]["message_ids"] == ["m-01"]
+    assert result["visual_findings"]["screen_crack"]["observation"] == "LOCALIZED"
     assert result["explanation_status"] == "unavailable"
 
 

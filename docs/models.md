@@ -80,6 +80,8 @@ For a low-memory training smoke run on generated inputs, use `--batch-size 1 --e
 
 Artifacts are frozen per rollout. Run `python -m scripts.model_manifest /path/to/release` to generate the inventory and configure its fingerprint as `MODEL_MANIFEST_SHA256`. Publish model cards, hashes, provenance, known failure slices, training and evaluation reports, and the approved operating thresholds in the release record. Build or provision artifacts on a controlled system, verify recorded checksums during deployment, and mount them read-only with access limited to deployment operators. Real mode loads models without network downloads or remote model code. An absent or incompatible model prevents the worker from announcing readiness. The CPU image is the default staging image. A GPU image requires a compatible torch/CUDA build and a configured GPU runtime.
 
+If extraction fails on a claimant message, the workflow retains valid message findings and localized damage for the adjuster. It sends the evidence to manual review and suppresses the generated explanation because the missing message could change the interpretation.
+
 ## Held-out workflow evaluation
 
 Use a separate one-line-per-claim manifest covering the same full set of claim IDs as the frozen split. Supply approved images relative to the manifest, claimant messages, item type and the adjudicated evidence outcome. Keep the entire claim in one split. The evaluator rejects exact copies across splits and never sends data to an external endpoint.

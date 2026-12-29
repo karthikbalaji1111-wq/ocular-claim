@@ -132,7 +132,8 @@ def analyze(claim, photos, store, models, rules, settings):
                 detections.append({"photo_id": photo_id, "damage_class": damage, "bbox": box,
                                    "confidence": confidence, "model_version": settings.versions["detector"]})
     conversation, text_status = models.extract(claim["messages"], sorted(rules["damage"]))
-    result = assess(rules, claim["item"], conversation, findings, detections)
+    decision_report = conversation if text_status else {**conversation, "damage": None}
+    result = assess(rules, claim["item"], decision_report, findings, detections)
     try:
         explanation = validated_explanation(models.explain(result), result) if text_status else None
     except Exception:
