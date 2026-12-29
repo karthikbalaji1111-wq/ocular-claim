@@ -7,6 +7,7 @@ from PIL import Image
 from scripts.evaluate_workflow import pipeline_claim, sample_rows
 from scripts.model_data import partition, read_dataset, source_counts
 from scripts.synthetic_dataset import SCENARIOS, generate
+from scripts.text_model import read_examples
 
 
 def test_generated_dataset_reuses_one_balanced_claim_split(tmp_path):
@@ -38,6 +39,9 @@ def test_generated_dataset_reuses_one_balanced_claim_split(tmp_path):
 
     examples = [json.loads(line) for line in (output / "text_examples.jsonl").read_text().splitlines()]
     assert len(examples) == 2 * sum(map(len, split.values()))
+    text_splits = read_examples(output / "text_examples.jsonl", output / "split.json")
+    for group, rows in text_splits.items():
+        assert {row["claim_id"] for row in rows} == set(split[group])
     assert {row["target"]["damage"] for row in examples if row["task"] == "extract"} == {
         "screen_crack", "unsupported_damage", None,
     }

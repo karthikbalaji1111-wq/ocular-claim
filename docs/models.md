@@ -22,6 +22,16 @@ python -m scripts.view_classifier \
 
 The trainer selects its checkpoint using validation loss and reports accuracy, coverage at the worker's 0.80 confidence threshold, and accuracy among those confident predictions on the test split. It writes a local ViT artifact and its image processor in the serving format below.
 
+Train the initial text model from the generated extraction and explanation pairs.
+
+```sh
+python -m scripts.text_model \
+  --manifest artifacts/synthetic-claims/text_examples.jsonl --split artifacts/synthetic-claims/split.json \
+  --output artifacts/synthetic-models/text
+```
+
+This creates a small T5 model and its tokenizer locally. It selects the checkpoint by validation loss and reports the number of JSON outputs and exact target matches for each task on the held-out split. The synthetic conversations have a limited vocabulary and scope. Use these results as a development baseline.
+
 ## Detector dataset
 
 Use one JSON object per line. Paths are relative to the manifest. Specify pixel-coordinate boxes `[left, top, right, bottom]` over losslessly normalized, EXIF-oriented photos, with exclusive right and bottom image boundaries.
