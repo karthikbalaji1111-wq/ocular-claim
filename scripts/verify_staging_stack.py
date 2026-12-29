@@ -192,7 +192,7 @@ def main():
                     input=statements + "\nCREATE DATABASE receiver OWNER claimreview_receiver;\n" +
                     Path("deploy/runtime-grants.sql").read_text())
             compose("run", "--rm", "--no-deps", "bucket")
-            compose("up", "-d", "api", "worker", "delivery", "web", "fixture")
+            compose("up", "-d", "--wait", "api", "worker", "delivery", "web", "fixture")
             web = "http://" + compose("port", "web", "8080", capture_output=True).stdout.strip()
             receiver = "https://" + compose("port", "fixture", "8443", capture_output=True).stdout.strip()
             verify_claim(web, receiver, signing_key, receiver_token, ssl.create_default_context(cafile=str(root / "ca.pem")))

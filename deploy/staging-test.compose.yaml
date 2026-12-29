@@ -17,6 +17,7 @@ services:
     user: ${STAGING_FIXTURE_USER:?set STAGING_FIXTURE_USER}
     environment:
       APP_MODE: demo
+      PYTHONPATH: /app
       DATABASE_URL: ${STAGING_RECEIVER_DATABASE_URL:?set STAGING_RECEIVER_DATABASE_URL}
       INSURER_RESULTS_TOKEN: ${INSURER_RESULTS_TOKEN:?set INSURER_RESULTS_TOKEN}
       MOCK_INSURER_ACK_DELAY_SECONDS: "3"
@@ -24,6 +25,11 @@ services:
               "--ssl-certfile", "/fixture/tls.pem", "--ssl-keyfile", "/fixture/tls-key.pem", "--no-access-log"]
     volumes: ["${STAGING_FIXTURE_DIR:?set STAGING_FIXTURE_DIR}:/fixture:ro"]
     ports: ["127.0.0.1::8443"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; urllib.request.urlopen('https://127.0.0.1:8443/healthz',context=ssl.create_default_context(cafile='/fixture/ca.pem'),timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
   bucket:
     image: ${API_IMAGE:?set API_IMAGE}
     environment:
