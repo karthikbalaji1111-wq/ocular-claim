@@ -1,16 +1,13 @@
-FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9 AS system
+FROM cgr.dev/chainguard/wolfi-base:latest AS system
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 \
     PATH=/opt/claimreview/bin:$PATH HOME=/tmp
-RUN microdnf update -y && \
-    microdnf install -y --setopt=install_weak_deps=0 python3.11 libgomp libstdc++ && \
-    microdnf clean all && \
+RUN apk upgrade --no-cache && apk add --no-cache python-3.11 libgomp libstdc++ && \
     printf '%s\n' 'claimreview:x:10001:' >> /etc/group && \
     printf '%s\n' 'claimreview:x:10001:10001:Claim Review:/tmp:/sbin/nologin' >> /etc/passwd
 
 FROM system AS dependencies
 WORKDIR /build
-RUN microdnf install -y --setopt=install_weak_deps=0 python3.11-pip && microdnf clean all && \
-    python3.11 -m venv /opt/claimreview
+RUN apk add --no-cache py3.11-pip && python3.11 -m venv /opt/claimreview
 ARG REQUIRE_LOCKS=0
 COPY requirements*.txt ./
 RUN if [ "$REQUIRE_LOCKS" = "0" ]; then \
