@@ -175,6 +175,10 @@ def main():
             subprocess.run(["docker", "cp", fixture_container + ":/tmp/models", root / "models"], check=True)
         finally:
             subprocess.run(["docker", "rm", fixture_container], check=True, stdout=subprocess.DEVNULL)
+        models = root / "models"
+        models.chmod(0o755)
+        for artifact in models.rglob("*"):
+            artifact.chmod(0o755 if artifact.is_dir() else 0o644)
         passwords = {role: token_hex(20) for role in ROLES}
         receiver_token = token_hex(32)
         env = {**os.environ, **fixture_environment(root, images, user, token_hex(20), passwords, receiver_token)}
@@ -192,6 +196,10 @@ def main():
                     input=statements + "\nCREATE DATABASE receiver OWNER claimreview_receiver;\n" +
                     Path("deploy/runtime-grants.sql").read_text())
             compose("run", "--rm", "--no-deps", "bucket")
+            compose("run", "--rm", "--no-deps", "worker", "python", "-c",
+                    "from claimreview.artifacts import validate_manifest; from claimreview.config import Settings, load_rules; "
+                    "from claimreview.models import load_models; config=Settings(); validate_manifest(config, verify_files=True); "
+                    "load_models(config,load_rules(config.rules_path))")
             compose("up", "-d", "--wait", "api", "worker", "delivery", "web", "fixture")
             web = "http://" + compose("port", "web", "8080", capture_output=True).stdout.strip()
             receiver = "https://" + compose("port", "fixture", "8443", capture_output=True).stdout.strip()
