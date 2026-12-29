@@ -11,6 +11,17 @@ python -m scripts.synthetic_dataset --output artifacts/synthetic-claims --seed 1
 
 The output includes detector boxes in `photos.jsonl`, per-claim evidence in `workflow.jsonl`, and one shared `split.json`. Each split includes cracked screens, intact screens with reported damage, missing close-ups, unrecognized views, and reports of unsupported water damage. The manifest rows and `provenance.json` identify the data as synthetic. Use the generated `split.json` for both evaluation commands. The command requires a new output directory to protect existing data. Scores on these illustrations describe synthetic pipeline behavior only.
 
+Train the initial view classifier from the same image rows and claim split. It expects a `view` value on each image and every split must contain the configured views and `unknown`.
+
+```sh
+python -m pip install -r requirements-train.txt
+python -m scripts.view_classifier \
+  --manifest artifacts/synthetic-claims/photos.jsonl --split artifacts/synthetic-claims/split.json \
+  --output artifacts/synthetic-models/view
+```
+
+The trainer selects its checkpoint using validation loss and reports accuracy, coverage at the worker's 0.80 confidence threshold, and accuracy among those confident predictions on the test split. It writes a local ViT artifact and its image processor in the serving format below.
+
 ## Detector dataset
 
 Use one JSON object per line. Paths are relative to the manifest. Specify pixel-coordinate boxes `[left, top, right, bottom]` over losslessly normalized, EXIF-oriented photos, with exclusive right and bottom image boundaries.
