@@ -29,7 +29,7 @@ CMD ["python", "-m", "claimreview.worker"]
 FROM base AS worker
 ENV HF_HOME=/tmp/huggingface HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 RUN if [ "$REQUIRE_LOCKS" = "0" ]; then \
-      pip install --no-compile torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cpu && \
+      pip install --no-compile torch==2.10.0 torchvision==0.25.0 --index-url https://download.pytorch.org/whl/cpu && \
       pip install --no-compile -r requirements-ml.txt; \
     elif [ -f requirements-worker.lock.txt ]; then \
       pip install --no-compile --require-hashes -r requirements-worker.lock.txt; \
