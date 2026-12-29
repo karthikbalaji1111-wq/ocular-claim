@@ -17,10 +17,19 @@ def decision_metrics(rows):
         if not row["claim_id"] or actual not in LABELS or predicted not in LABELS:
             raise ValueError("Unknown claim or decision label")
         confusion[actual][predicted] += 1
+    actual_totals = {label: sum(counts.values()) for label, counts in confusion.items()}
+    actual_supported = actual_totals["SUPPORTED"]
+    predicted_supported = sum(counts["SUPPORTED"] for counts in confusion.values())
+    correct_supported = confusion["SUPPORTED"]["SUPPORTED"]
+    actual_not_supported = len(rows) - actual_supported
     return {
         "claims": len(rows),
         "decision_accuracy": sum(confusion[label][label] for label in LABELS) / len(rows),
+        "majority_baseline_accuracy": max(actual_totals.values()) / len(rows),
         "manual_review_rate": sum(counts["MANUAL_REVIEW"] for counts in confusion.values()) / len(rows),
+        "supported_precision": correct_supported / predicted_supported if predicted_supported else None,
+        "supported_recall": correct_supported / actual_supported if actual_supported else None,
+        "false_support_rate": (predicted_supported - correct_supported) / actual_not_supported if actual_not_supported else None,
         "confusion_matrix": confusion,
     }
 

@@ -141,6 +141,23 @@ class PilotTests(unittest.TestCase):
         ])
         self.assertAlmostEqual(pilot["median_reduction"], 0.4)
 
+    def test_baseline_and_false_support_expose_unsafe_or_unhelpful_predictions(self):
+        labels = ["MANUAL_REVIEW"] * 8 + ["SUPPORTED", "MORE_EVIDENCE_REQUIRED"]
+        rows = [{"claim_id": str(index), "adjudicated_label": label, "predicted_label": "MANUAL_REVIEW"}
+                for index, label in enumerate(labels)]
+        baseline = decision_metrics(rows)
+        self.assertEqual(baseline["decision_accuracy"], baseline["majority_baseline_accuracy"])
+        self.assertEqual(baseline["manual_review_rate"], 1)
+        self.assertEqual(baseline["supported_recall"], 0)
+        self.assertIsNone(baseline["supported_precision"])
+
+        rows[0]["predicted_label"] = "SUPPORTED"
+        rows[8]["predicted_label"] = "SUPPORTED"
+        risky = decision_metrics(rows)
+        self.assertEqual(risky["supported_precision"], 0.5)
+        self.assertEqual(risky["supported_recall"], 1)
+        self.assertAlmostEqual(risky["false_support_rate"], 1 / 9)
+
 
 if __name__ == "__main__":
     unittest.main()

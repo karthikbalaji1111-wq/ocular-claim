@@ -2,8 +2,15 @@ import hashlib
 import json
 import math
 import random
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
+
+
+def source_counts(rows):
+    sources = [row.get("source", "unspecified") for row in rows]
+    if any(not isinstance(source, str) or not source.strip() for source in sources):
+        raise ValueError("Dataset source must be a nonempty string")
+    return dict(sorted(Counter(sources).items()))
 
 
 def read_dataset(manifest):

@@ -13,7 +13,7 @@ from claimreview.evidence import analyze
 from claimreview.models import load_models
 from claimreview.schema import ClaimInput, Photo
 from claimreview.storage import MAX_IMAGE_BYTES, prepare_photo
-from scripts.model_data import partition
+from scripts.model_data import partition, source_counts
 from scripts.pilot import LABELS, decision_metrics
 
 
@@ -87,6 +87,7 @@ def main():
         counters["evidence_gaps"] += bool(finding["missing_views"])
     report = {
         **decision_metrics(records), "mode": "real", "partition": args.partition, "bundle": settings.bundle(rules),
+        "declared_claim_sources": source_counts(rows),
         "claim_manifest_sha256": sha256_file(args.manifest), "split_sha256": sha256_file(args.split),
         "median_analysis_seconds": median(latencies),
         "validated_explanation_rate": counters["validated_explanation"] / len(rows),

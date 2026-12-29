@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-from scripts.model_data import make_split, partition, read_dataset
+from scripts.model_data import make_split, partition, read_dataset, source_counts
 
 
 def inputs(args):
@@ -130,7 +130,8 @@ def train(args):
             loss.backward()
             optimizer.step()
         report = score(net, validation, classes, args.device)
-        print(json.dumps({"epoch": epoch + 1, "split": "validation", **report}))
+        print(json.dumps({"epoch": epoch + 1, "split": "validation",
+                          "declared_image_sources": source_counts(parts["validation"]), **report}))
         if report["mAP@0.50:0.95"] > best:
             best = report["mAP@0.50:0.95"]
             args.checkpoint.parent.mkdir(parents=True, exist_ok=True)
@@ -148,9 +149,10 @@ def evaluate(args):
     net = fasterrcnn_resnet50_fpn_v2(weights=None, weights_backbone=None, num_classes=len(classes) + 1,
                                     box_score_thresh=0.0)
     net.load_state_dict(checkpoint["state_dict"])
-    metrics = score(net.to(args.device), make_loader(args, parts[args.partition], classes), classes, args.device)
-    print(json.dumps({"split": args.partition, "claims": len({row["claim_id"] for row in parts[args.partition]}),
-                      "classes": classes, **metrics}))
+    rows = parts[args.partition]
+    metrics = score(net.to(args.device), make_loader(args, rows, classes), classes, args.device)
+    print(json.dumps({"split": args.partition, "claims": len({row["claim_id"] for row in rows}),
+                      "declared_image_sources": source_counts(rows), "classes": classes, **metrics}))
 
 
 def main():

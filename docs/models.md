@@ -59,7 +59,7 @@ With `APP_MODE=real` and the audited artifact environment, run:
 python -m scripts.evaluate_workflow --manifest data/workflow.jsonl --split data/split.json --partition test
 ```
 
-The report ties accuracy, the manual-review rate, extraction and explanation availability, and median inference time to the exact artifact bundle and dataset fingerprints. Record detector mAP separately. Measure active adjuster time in the pilot below.
+The report ties accuracy, the manual-review rate, extraction and explanation availability, and median inference time to the exact artifact bundle and dataset fingerprints. Both detector and workflow reports repeat the manifest's declared data sources. Older rows without a source appear as `unspecified`. Compare decision accuracy against the majority-class baseline and inspect precision and recall for `SUPPORTED`. The false-support rate is the share of claims adjudicated as a different status that were predicted as `SUPPORTED`. Rates with no applicable cases are reported as `null`. Record detector mAP separately. Measure active adjuster time in the pilot below.
 
 ## Decision and pilot measurement
 

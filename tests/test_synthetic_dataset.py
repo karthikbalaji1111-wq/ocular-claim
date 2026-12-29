@@ -4,7 +4,7 @@ import pytest
 from PIL import Image
 
 from scripts.evaluate_workflow import pipeline_claim, sample_rows
-from scripts.model_data import partition, read_dataset
+from scripts.model_data import partition, read_dataset, source_counts
 from scripts.synthetic_dataset import SCENARIOS, generate
 
 
@@ -17,6 +17,7 @@ def test_generated_dataset_reuses_one_balanced_claim_split(tmp_path):
     for group, cases in workflow.items():
         assert {case["scenario"] for case in cases} == set(SCENARIOS)
         assert {case["claim_id"] for case in cases} == set(split[group])
+        assert source_counts(cases) == {"synthetic": len(cases)}
         assert {photo["view"] for photo in detector[group]} == {"device_overview", "screen_closeup", "unknown"}
         positives = [photo for photo in detector[group] if photo["boxes"]]
         assert len(positives) == 1 and positives[0]["view"] == "screen_closeup"
