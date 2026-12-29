@@ -22,7 +22,8 @@ def main():
         root = Path(directory)
         classes = sorted(rules["damage"])
         detector = fasterrcnn_resnet50_fpn_v2(weights=None, weights_backbone=None, num_classes=len(classes) + 1)
-        torch.save({"classes": classes, "state_dict": detector.state_dict()}, root / "detector.pt")
+        torch.save({"classes": classes, "state_dict": detector.state_dict(),
+                    "input_resize": {"min_size": 128, "max_size": 256}}, root / "detector.pt")
         del detector
 
         labels = [*rules["views"], "unknown"]
@@ -49,8 +50,8 @@ def main():
         config.check_models()
         validate_manifest(config, verify_files=True)
         runtime = load_models(config, rules)
-        runtime.detector.transform.min_size = (128,)
-        runtime.detector.transform.max_size = 256
+        assert runtime.detector.transform.min_size == (128,)
+        assert runtime.detector.transform.max_size == 256
         image = Image.new("RGB", (160, 128))
         assert runtime.view(image) in {None, *labels}
         for damage, box, confidence in runtime.detect(image):

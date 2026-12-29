@@ -108,9 +108,10 @@ def train(args):
     configure(args.seed)
     parts = inputs(args)
     classes = sorted(json.loads(args.rules.read_text())["damage"])
+    input_resize = {"min_size": args.min_size, "max_size": args.max_size}
     net = fasterrcnn_resnet50_fpn_v2(
         weights=FasterRCNN_ResNet50_FPN_V2_Weights.COCO_V1 if args.pretrained else None,
-        weights_backbone=None,
+        weights_backbone=None, **input_resize,
     )
     width = net.roi_heads.box_predictor.cls_score.in_features
     net.roi_heads.box_predictor = FastRCNNPredictor(width, len(classes) + 1)
@@ -135,7 +136,8 @@ def train(args):
         if report["mAP@0.50:0.95"] > best:
             best = report["mAP@0.50:0.95"]
             args.checkpoint.parent.mkdir(parents=True, exist_ok=True)
-            torch.save({"classes": classes, "state_dict": net.state_dict()}, args.checkpoint)
+            torch.save({"classes": classes, "state_dict": net.state_dict(), "input_resize": input_resize},
+                       args.checkpoint)
 
 
 def evaluate(args):
@@ -147,7 +149,7 @@ def evaluate(args):
     checkpoint = torch.load(args.checkpoint, weights_only=True, map_location="cpu")
     classes = checkpoint["classes"]
     net = fasterrcnn_resnet50_fpn_v2(weights=None, weights_backbone=None, num_classes=len(classes) + 1,
-                                    box_score_thresh=0.0)
+                                    box_score_thresh=0.0, **checkpoint.get("input_resize", {}))
     net.load_state_dict(checkpoint["state_dict"])
     rows = parts[args.partition]
     metrics = score(net.to(args.device), make_loader(args, rows, classes), classes, args.device)
@@ -167,6 +169,8 @@ def main():
     parser.add_argument("--batch-size", type=int, default=2)
     parser.add_argument("--epochs", type=int, default=12)
     parser.add_argument("--lr", type=float, default=0.003)
+    parser.add_argument("--min-size", type=int, default=800, help="Training resize for the shorter image edge")
+    parser.add_argument("--max-size", type=int, default=1333, help="Training resize limit for the longer image edge")
     parser.add_argument("--pretrained", action="store_true")
     parser.add_argument("--partition", choices=["validation", "test"], default="test")
     args = parser.parse_args()
@@ -175,6 +179,8 @@ def main():
         with args.split.open("x") as output:
             json.dump(make_split(rows, args.seed), output, indent=2)
     elif args.action == "train":
+        if not 64 <= args.min_size <= args.max_size <= 4096:
+            parser.error("Training sizes must satisfy 64 <= --min-size <= --max-size <= 4096")
         train(args)
     else:
         evaluate(args)

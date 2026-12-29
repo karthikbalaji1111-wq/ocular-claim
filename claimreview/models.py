@@ -67,7 +67,8 @@ class TorchModels:
         if self.classes != sorted(rules["damage"]):
             raise ValueError("Checkpoint class map does not match configured detector classes")
         self.detector = fasterrcnn_resnet50_fpn_v2(weights=None, weights_backbone=None,
-                                                  num_classes=len(self.classes) + 1)
+                                                  num_classes=len(self.classes) + 1,
+                                                  **checkpoint.get("input_resize", {}))
         self.detector.load_state_dict(checkpoint["state_dict"])
         self.detector.to(self.device).eval()
         local = {"local_files_only": True, "trust_remote_code": False}

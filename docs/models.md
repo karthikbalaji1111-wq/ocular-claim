@@ -35,6 +35,8 @@ python -m scripts.detector evaluate --manifest data/photos.jsonl --split data/sp
 
 The first pretrained run downloads the selected torchvision COCO weights. Cache and record the upstream artifact digest beforehand in a controlled build environment. For GPU training use a matching PyTorch/torchvision CUDA environment and select `--device cuda` with `CUBLAS_WORKSPACE_CONFIG=:4096:8` when required by deterministic mode. Record the framework, hardware, seed, dataset checksum, split, and tuning parameters. The best checkpoint is picked by validation mAP@0.50:0.95. Frozen test results should report both AP metrics. The runtime detector class array must equal the sorted damage keys in `config/rules.json`.
 
+For a low-memory training smoke run on generated inputs, use `--batch-size 1 --epochs 1 --min-size 128 --max-size 256`. The resize settings are stored in the checkpoint and reused by evaluation and serving. Use representative image sizes for quality benchmarks. Existing checkpoints without resize settings use the default Faster R-CNN transform.
+
 ## Serving artifacts
 
 | Location | Artifact contract |
