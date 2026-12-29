@@ -4,10 +4,10 @@ WORKDIR /app
 RUN groupadd -g 10001 app && useradd -u 10001 -g app -M app
 ARG REQUIRE_LOCKS=0
 COPY requirements*.txt ./
-RUN if [ -f requirements-runtime.lock.txt ]; then \
-      pip install --no-compile --require-hashes -r requirements-runtime.lock.txt; \
-    elif [ "$REQUIRE_LOCKS" = "0" ]; then \
+RUN if [ "$REQUIRE_LOCKS" = "0" ]; then \
       pip install --no-compile -r requirements.txt; \
+    elif [ -f requirements-runtime.lock.txt ]; then \
+      pip install --no-compile --require-hashes -r requirements-runtime.lock.txt; \
     else \
       echo "Missing requirements-runtime.lock.txt" >&2 && exit 1; \
     fi
@@ -26,12 +26,11 @@ CMD ["python", "-m", "claimreview.worker"]
 FROM base AS worker
 ENV HF_HOME=/tmp/huggingface HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 USER root
-RUN if [ -f requirements-worker.lock.txt ]; then \
-      pip install --no-compile --require-hashes --extra-index-url https://download.pytorch.org/whl/cpu \
-        -r requirements-worker.lock.txt; \
-    elif [ "$REQUIRE_LOCKS" = "0" ]; then \
+RUN if [ "$REQUIRE_LOCKS" = "0" ]; then \
       pip install --no-compile torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cpu && \
       pip install --no-compile -r requirements-ml.txt; \
+    elif [ -f requirements-worker.lock.txt ]; then \
+      pip install --no-compile --require-hashes -r requirements-worker.lock.txt; \
     else \
       echo "Missing requirements-worker.lock.txt" >&2 && exit 1; \
     fi

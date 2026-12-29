@@ -19,18 +19,16 @@ Use one deployment per insurer tenant. The API rejects access tokens from other 
 | Object storage | Private versioned bucket with an approved encryption, access logging, retention and legal hold policy. API requires Get/Put and bucket versioning readiness access. API and analysis need `s3:GetObjectVersion` for reads by version. Preflight checks bucket versioning. Use scoped workload identity or separate secrets. Configure S3 default region and endpoint. An empty `S3_ENDPOINT` uses the Boto3 provider default. [Boto3 credential chain](https://docs.aws.amazon.com/boto3/latest/guide/credentials.html) |
 | Models | Detector, view classifier, transformer artifacts and model cards described in [models](models.md). Place them in a frozen release directory and run `python -m scripts.model_manifest /path/to/release`. Set `MODEL_MANIFEST_SHA256` to the returned value in the release configuration. The inference worker verifies the full directory inventory before loading. |
 | Insurer API | An approved HTTPS sandbox endpoint and an OAuth client or static service bearer token. Import tokens must carry `role=insurer` and bind to the deployment tenant. Verify receipt durability and duplicate-event handling against [the contract](integration.md). OAuth client credentials are supported. Configure an insurer-approved transport adapter if mutual TLS is required. |
-| Images | Build API, CPU model worker and web from the supplied Dockerfiles. The release-check workflow generates hash-locked dependency inputs, exercises the model image and demo, emits SBOMs and scans the three images. Approve the release and deploy immutable image digests. Set per-environment credentials through the platform secret manager. |
+| Images | Build API, CPU model worker and web from the supplied Dockerfiles. The release workflow uses the committed Linux amd64 Python locks and the npm lock, exercises the model image and demo, emits SBOMs and scans the three images. Approve the release and deploy immutable image digests. Set per-environment credentials through the platform secret manager. |
 
 ## Deploy to staging
 
 For a single host, copy [the example environment](../deploy/staging.env.example) to an untracked `.env.staging`, fill the values above, and publish the three images. Managed PostgreSQL and object storage are the default. The `local-db` and `synthetic-storage` Compose profiles are for isolated tests. The synthetic store uses [SeaweedFS mini](https://github.com/seaweedfs/seaweedfs/wiki/Quick-Start-with-weed-mini) with configured administrator credentials and a separate volume. To upgrade a local demo created with the previous storage server, seed the new synthetic store or explicitly migrate old objects to it before reusing its PostgreSQL volume.
 
 ```sh
-# Obtain and retain the approved lockfiles, or generate a new candidate on a registry-enabled Linux runner.
-sh scripts/lock_release.sh
-docker build --build-arg REQUIRE_LOCKS=1 --target api -t registry.example/claimreview-api:release .
-docker build --build-arg REQUIRE_LOCKS=1 --target worker -t registry.example/claimreview-worker:release .
-docker build --build-arg REQUIRE_LOCKS=1 -t registry.example/claimreview-web:release web
+docker build --platform linux/amd64 --build-arg REQUIRE_LOCKS=1 --target api -t registry.example/claimreview-api:release .
+docker build --platform linux/amd64 --build-arg REQUIRE_LOCKS=1 --target worker -t registry.example/claimreview-worker:release .
+docker build --platform linux/amd64 --build-arg REQUIRE_LOCKS=1 -t registry.example/claimreview-web:release web
 docker compose --env-file .env.staging -f deploy/staging.compose.yaml run --rm migrate
 # Apply deploy/runtime-grants.sql as the database owner after creating the login roles.
 docker compose --env-file .env.staging -f deploy/staging.compose.yaml up -d
@@ -39,6 +37,8 @@ docker compose --env-file .env.staging -f deploy/staging.compose.yaml exec -T ap
 ```
 
 Place the web service behind a trusted TLS ingress. The Compose port binds to loopback. Internal API probes are `/healthz` for process health, `/servingz` for web API and database availability, and `/readyz` for model, object store and analysis worker readiness. The API remains usable for human review when analysis is offline.
+
+Run `sh scripts/lock_release.sh` with registry access when updating release dependencies and review the changed locks in Git. The default local demo build still installs native Python dependencies for its host architecture.
 
 ## Scale on Kubernetes
 

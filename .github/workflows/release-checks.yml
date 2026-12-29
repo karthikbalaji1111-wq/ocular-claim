@@ -11,14 +11,14 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: pip install uv==0.13.7
-      - run: sh scripts/lock_release.sh
+      - name: Verify release lockfiles are present
+        run: |
+          test -s requirements-runtime.lock.txt
+          test -s requirements-worker.lock.txt
+          test -s web/package-lock.json
       - name: Reject high-severity dependency advisories in the web build tree
         run: npm --prefix web audit --audit-level=high
       - name: Build from locked dependencies
