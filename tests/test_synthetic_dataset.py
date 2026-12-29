@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,8 @@ def test_generated_dataset_reuses_one_balanced_claim_split(tmp_path):
     split = generate(output, seed=1042, train_per_scenario=1, holdout_per_scenario=1)
     detector = partition(read_dataset(output / "photos.jsonl"), split)
     workflow = sample_rows(output / "workflow.jsonl", output / "split.json")
+    transcripts = [{case["messages"][0]["text"] for case in cases} for cases in workflow.values()]
+    assert len(set.union(*transcripts)) == sum(map(len, transcripts))
 
     for group, cases in workflow.items():
         assert {case["scenario"] for case in cases} == set(SCENARIOS)
@@ -32,6 +35,13 @@ def test_generated_dataset_reuses_one_balanced_claim_split(tmp_path):
             assert case["adjudicated_label"] == SCENARIOS[case["scenario"]][0]
             _, photos, objects = pipeline_claim(case)
             assert len(photos) == len(objects) == len(case["photos"])
+
+    examples = [json.loads(line) for line in (output / "text_examples.jsonl").read_text().splitlines()]
+    assert len(examples) == 2 * sum(map(len, split.values()))
+    assert {row["target"]["damage"] for row in examples if row["task"] == "extract"} == {
+        "screen_crack", "unsupported_damage", None,
+    }
+    assert all(row["target"]["message_ids"] == ["m-01"] for row in examples if row["task"] == "explain")
 
 
 def test_generation_is_repeatable_and_preserves_existing_outputs(tmp_path):

@@ -2,6 +2,22 @@ import json
 import re
 
 
+def extraction_prompt(message, classes):
+    return (
+        "claim_extract_v1: Return JSON with item, damage, cause. Values are snake case "
+        "or null. Report asserted damage only. Unknown damage is unsupported_damage. "
+        "Supported labels: " + ", ".join(classes) + ". Input JSON: "
+        + json.dumps({"message": message}, ensure_ascii=False)
+    )
+
+
+def explanation_prompt(reasons):
+    return (
+        "claim_explain_v1: Select the most relevant evidence reference. Copy a single object "
+        "verbatim as JSON. Inputs: " + json.dumps(reasons)
+    )
+
+
 def merge_reports(rows):
     result = {}
     for key in ("item", "damage", "cause"):
@@ -108,13 +124,7 @@ class TorchModels:
             for message in messages:
                 if message["role"] != "claimant":
                     continue
-                prompt = (
-                    "claim_extract_v1: Return JSON with item, damage, cause. Values are snake case "
-                    "or null. Report asserted damage only. Unknown damage is unsupported_damage. "
-                    "Supported labels: " + ", ".join(classes) + ". Input JSON: "
-                    + json.dumps({"message": message["text"]}, ensure_ascii=False)
-                )
-                row = self.generate(prompt)
+                row = self.generate(extraction_prompt(message["text"], classes))
                 if not isinstance(row, dict) or set(row) != {"item", "damage", "cause"} or any(
                     value is not None and (not isinstance(value, str) or not re.fullmatch(
                         r"[a-z][a-z0-9_]{0,63}", value)) for value in row.values()
@@ -126,10 +136,7 @@ class TorchModels:
         return merge_reports(rows), True
 
     def explain(self, result):
-        return self.generate(
-            "claim_explain_v1: Select the most relevant evidence reference. Copy a single object "
-            "verbatim as JSON. Inputs: " + json.dumps(result["reasons"])
-        )
+        return self.generate(explanation_prompt(result["reasons"]))
 
 
 def load_models(settings, rules):

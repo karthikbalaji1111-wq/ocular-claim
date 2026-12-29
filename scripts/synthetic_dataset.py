@@ -8,6 +8,10 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageOps
 
+from claimreview.config import load_rules
+from claimreview.evidence import assess
+from claimreview.models import explanation_prompt, extraction_prompt
+
 
 SIZE = (480, 336)
 SCENARIOS = {
@@ -16,16 +20,26 @@ SCENARIOS = {
     "missing_closeup": ("MORE_EVIDENCE_REQUIRED", ("device_overview",)),
     "unrecognized_view": ("MORE_EVIDENCE_REQUIRED", ("device_overview", "unknown")),
     "unsupported_water": ("MANUAL_REVIEW", ("device_overview", "screen_closeup")),
+    "no_reported_damage": ("MANUAL_REVIEW", ("device_overview", "screen_closeup")),
 }
-CRACK_REPORTS = (
-    "The laptop screen cracked after it slipped off the desk.",
-    "My laptop display has a crack across the glass after a fall.",
-    "I dropped the laptop and the screen shattered.",
-)
-WATER_REPORTS = (
-    "Liquid spilled onto the laptop and the keyboard stopped responding.",
-    "Water got into my laptop. The screen no longer turns on.",
-)
+CRACK_REPORTS = {
+    "train": ("The laptop screen cracked after it slipped off the desk.",
+              "My laptop display has a crack across the glass after a fall.",
+              "I dropped the laptop and the screen shattered."),
+    "validation": ("The laptop fell out of my bag and the display is now cracked.",),
+    "test": ("My laptop hit the floor and now there is a long crack in the display.",),
+}
+WATER_REPORTS = {
+    "train": ("Liquid spilled onto the laptop and the keyboard stopped responding.",
+              "I spilled water on the laptop. The screen no longer turns on."),
+    "validation": ("I spilled a drink across my laptop and it stopped working.",),
+    "test": ("My laptop stopped working after I knocked a glass of water over it.",),
+}
+NEGATED_REPORTS = {
+    "train": ("There are no cracks in my laptop screen.", "The glass on my laptop did not crack."),
+    "validation": ("I checked my laptop display and it is intact.",),
+    "test": ("The screen on my laptop has no fractures or visible damage.",),
+}
 
 
 def crack_mask(rng, bounds):
@@ -87,6 +101,18 @@ def render_photo(rng, view, bezel, screen, damaged):
     return image, []
 
 
+def conversation_example(rng, group, scenario):
+    if scenario == "unsupported_water":
+        reports, damage, cause = WATER_REPORTS, "unsupported_damage", "spill"
+    elif scenario == "no_reported_damage":
+        reports, damage, cause = NEGATED_REPORTS, None, None
+    else:
+        reports, damage, cause = CRACK_REPORTS, "screen_crack", "drop"
+    return {"id": "m-01", "role": "claimant", "text": rng.choice(reports[group])}, {
+        "item": "laptop", "damage": damage, "cause": cause,
+    }
+
+
 def generate(output, seed, train_per_scenario, holdout_per_scenario):
     if min(train_per_scenario, holdout_per_scenario) < 1:
         raise ValueError("Each split needs at least one example per scenario")
@@ -94,10 +120,13 @@ def generate(output, seed, train_per_scenario, holdout_per_scenario):
     (output / "images").mkdir()
     rng = random.Random(seed)
     counts = {"train": train_per_scenario, "validation": holdout_per_scenario, "test": holdout_per_scenario}
+    rules = load_rules(Path(__file__).resolve().parents[1] / "config/rules.json")
+    classes = sorted(rules["damage"])
     split = {}
     index = 0
     with (output / "photos.jsonl").open("x", encoding="utf-8") as detector, \
-            (output / "workflow.jsonl").open("x", encoding="utf-8") as workflow:
+            (output / "workflow.jsonl").open("x", encoding="utf-8") as workflow, \
+            (output / "text_examples.jsonl").open("x", encoding="utf-8") as text_examples:
         for group, count in counts.items():
             schedule = list(SCENARIOS) * count
             rng.shuffle(schedule)
@@ -109,20 +138,31 @@ def generate(output, seed, train_per_scenario, holdout_per_scenario):
                 label, views = SCENARIOS[scenario]
                 bezel = tuple(rng.randint(55, 90) for _ in range(3))
                 screen = (rng.randint(0, 95), rng.randint(20, 125), rng.randint(42, 145))
-                photos = []
+                photos, observations, detections = [], [], []
                 for view in views:
                     filename = f"images/{claim_id}-{view}.png"
                     image, boxes = render_photo(rng, view, bezel, screen, damaged=scenario == "crack")
                     image.save(output / filename, format="PNG")
                     photo = {"image": filename, "view": view, "source": "synthetic"}
                     detector.write(json.dumps({**photo, "claim_id": claim_id, "boxes": boxes}) + "\n")
-                    photos.append({**photo, "id": "p-" + view, "media_type": "image/png"})
-                reports = WATER_REPORTS if scenario == "unsupported_water" else CRACK_REPORTS
+                    photo_id = "p-" + view
+                    photos.append({**photo, "id": photo_id, "media_type": "image/png"})
+                    observations.append({"photo_id": photo_id, "view": view, "usable": view != "unknown"})
+                    detections.extend({**box, "photo_id": photo_id, "confidence": 1.0} for box in boxes)
+                message, target = conversation_example(rng, group, scenario)
+                assessment = assess(rules, "laptop", {**target, "message_ids": [message["id"]]}, observations, detections)
+                if assessment["status"] != label:
+                    raise ValueError(f"Synthetic scenario {scenario} does not match the configured evidence rules")
                 workflow.write(json.dumps({"claim_id": claim_id, "source": "synthetic", "scenario": scenario,
                                            "item_type": "laptop", "photos": photos, "adjudicated_label": label,
-                                           "messages": [{"id": "m-01", "role": "claimant", "text": rng.choice(reports)}]}) + "\n")
+                                           "messages": [message]}) + "\n")
+                example = {"claim_id": claim_id, "source": "synthetic"}
+                text_examples.write(json.dumps({**example, "task": "extract", "prompt": extraction_prompt(message["text"], classes),
+                                                "target": target}) + "\n")
+                text_examples.write(json.dumps({**example, "task": "explain", "prompt": explanation_prompt(assessment["reasons"]),
+                                                "target": assessment["reasons"][0]}) + "\n")
     (output / "split.json").write_text(json.dumps(split, indent=2) + "\n", encoding="utf-8")
-    (output / "provenance.json").write_text(json.dumps({"source": "synthetic", "seed": seed,
+    (output / "provenance.json").write_text(json.dumps({"schema_version": 2, "source": "synthetic", "seed": seed,
                                                        "claims_per_scenario_by_split": counts, "image_size": SIZE},
                                                       indent=2) + "\n", encoding="utf-8")
     return split
