@@ -61,6 +61,15 @@ CPU-based replica ranges are starting values. Measure queue wait and throughput 
 
 ## Production preflight and staging smoke
 
+The release workflow boots the candidate images in an isolated Compose network with generated photos and model fixtures. It uses separate PostgreSQL runtime roles, versioned S3 objects, signed tenant credentials, and a mock receiver with TLS and durable receipts. The test verifies cross-tenant and cross-user boundaries, protected photo access, the real model execution path, and retry after a pending acknowledgment. The browser demo suite runs separately.
+
+After building the candidate images, run the same check on a Docker-enabled host with the Python dependencies installed:
+
+```sh
+python -m scripts.verify_staging_stack --api claimreview-api:candidate \
+  --worker claimreview-worker:candidate --web claimreview-web:candidate
+```
+
 Run `python -m scripts.preflight <api|analysis|delivery> --production` inside the corresponding container. It checks the deployed role's configuration, PostgreSQL TLS connection settings and migrations, storage access where needed, and the identity discovery and model manifest appropriate to that role. It does not import claims or contact the insurer's review receiver.
 
 After preflight, use approved sandbox records and credentials to test the receiver. The smoke command imports an explicitly supplied sample, checks retry idempotency and protected evidence, waits for the expected real-model status, and records an adjuster disposition. It emits the claim and event IDs for receipt reconciliation. Its fixture and credentials must belong to a dedicated insurer sandbox tenant.
