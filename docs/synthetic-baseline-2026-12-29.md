@@ -22,6 +22,8 @@ Use the [generated dataset and model training commands](models.md) with seed `10
 
 The local run saved its detector, view, text, and workflow reports and verified the artifact inventory before inference. Generated data and checkpoints stay in `artifacts/` outside version control.
 
+The first GitHub benchmark used one detector epoch. Its downloadable reports show 0% detector mAP@0.50, 14 of 18 correct workflow decisions, and zero of three supported claims recovered. The run verifies that training and evaluation execute in CI. [GitHub benchmark results](https://github.com/karthikbalaji1111-wq/ocular-claim/actions/runs/52484411810)
+
 ## Remaining production evidence
 
 - Collect or license representative crack annotations with source provenance and verified device grouping. Keep the insurer holdout separate from tuning and measure both detector AP and claim-level false support and missed support.
