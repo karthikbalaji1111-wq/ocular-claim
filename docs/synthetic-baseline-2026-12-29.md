@@ -24,6 +24,12 @@ The local run saved its detector, view, text, and workflow reports and verified 
 
 The first GitHub benchmark used one detector epoch. Its downloadable reports show 0% detector mAP@0.50, 14 of 18 correct workflow decisions, and zero of three supported claims recovered. The run verifies that training and evaluation execute in CI. [GitHub benchmark results](https://github.com/karthikbalaji1111-wq/ocular-claim/actions/runs/52484411810)
 
+## Detector transfer-learning result
+
+An independently frozen checkpoint from the first epoch of a COCO-initialized run reached 100% mAP@0.50 and 55.54% mAP@0.50:0.95 on the same 33 generated test images. It used batch size two, a learning rate of 0.002, and resize bounds of 320 and 512 pixels. The view and text models came from the first baseline. The fused workflow still matched 15 of 18 labels and recovered zero of three supported claims. The test shows that better synthetic localization alone did not improve the claim decision. A representative photo and claim benchmark is still required.
+
+The frozen transfer bundle manifest SHA-256 was `f4b506b0e262acc53012c8ec11a4311975112d04323eb0ca1ad27862ed3320b1`.
+
 ## Remaining production evidence
 
 - Collect or license representative crack annotations with source provenance and verified device grouping. Keep the insurer holdout separate from tuning and measure both detector AP and claim-level false support and missed support.
