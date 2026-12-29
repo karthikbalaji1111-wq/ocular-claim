@@ -29,8 +29,13 @@ jobs:
           docker build --pull --build-arg REQUIRE_LOCKS=1 -t claimreview-web:candidate web
           mkdir -p artifacts
           docker image inspect --format '{{.RepoTags}} {{.Id}}'             claimreview-api:candidate claimreview-worker:candidate claimreview-web:candidate > artifacts/image-ids.txt
-      - name: Exercise the candidate model image without network access
-        run: docker run --rm --network none claimreview-worker:candidate python -m scripts.verify_model_runtime
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verify the candidate stack with signed staging claims
+        run: |
+          python -m pip install -r requirements.txt
+          python -m scripts.verify_staging_stack
       - name: Verify the database, worker, API, browser, and mock insurer
         run: |
           sh scripts/check_demo.sh

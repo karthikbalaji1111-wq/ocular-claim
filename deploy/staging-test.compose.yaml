@@ -1,0 +1,36 @@
+# Used with staging.compose.yaml by scripts.verify_staging_stack.
+services:
+  api:
+    environment:
+      SSL_CERT_FILE: /fixture/ca.pem
+    volumes:
+      - ${STAGING_FIXTURE_DIR:?set STAGING_FIXTURE_DIR}/ca.pem:/fixture/ca.pem:ro
+  delivery:
+    environment:
+      SSL_CERT_FILE: /fixture/ca.pem
+    volumes:
+      - ${STAGING_FIXTURE_DIR:?set STAGING_FIXTURE_DIR}/ca.pem:/fixture/ca.pem:ro
+  web:
+    ports: !override ["127.0.0.1::8080"]
+  fixture:
+    image: ${API_IMAGE:?set API_IMAGE}
+    user: ${STAGING_FIXTURE_USER:?set STAGING_FIXTURE_USER}
+    environment:
+      APP_MODE: demo
+      DATABASE_URL: ${STAGING_RECEIVER_DATABASE_URL:?set STAGING_RECEIVER_DATABASE_URL}
+      INSURER_RESULTS_TOKEN: ${INSURER_RESULTS_TOKEN:?set INSURER_RESULTS_TOKEN}
+      MOCK_INSURER_ACK_DELAY_SECONDS: "3"
+    command: ["uvicorn", "--app-dir", "/fixture", "real_mode_fixture:app", "--host", "0.0.0.0", "--port", "8443",
+              "--ssl-certfile", "/fixture/tls.pem", "--ssl-keyfile", "/fixture/tls-key.pem", "--no-access-log"]
+    volumes: ["${STAGING_FIXTURE_DIR:?set STAGING_FIXTURE_DIR}:/fixture:ro"]
+    ports: ["127.0.0.1::8443"]
+  bucket:
+    image: ${API_IMAGE:?set API_IMAGE}
+    environment:
+      S3_ENDPOINT: ${S3_ENDPOINT:?set S3_ENDPOINT}
+      S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET}
+      AWS_ACCESS_KEY_ID: ${OBJECT_ADMIN_ACCESS_KEY:?set OBJECT_ADMIN_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${OBJECT_ADMIN_SECRET_KEY:?set OBJECT_ADMIN_SECRET_KEY}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+      AWS_EC2_METADATA_DISABLED: "true"
+    command: ["sh", "-ec", "python -m scripts.object_init && python -c 'from claimreview.config import Settings; from claimreview.storage import ObjectStore; store = ObjectStore(Settings()); store.client.put_bucket_versioning(Bucket=store.bucket, VersioningConfiguration=dict(Status=\"Enabled\"))'"]
