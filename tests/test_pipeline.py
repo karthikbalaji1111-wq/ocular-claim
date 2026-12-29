@@ -11,6 +11,7 @@ from claimreview.evidence import analyze
 from claimreview.models import DemoModels, TorchModels
 from claimreview.schema import Assessment, Photo
 from claimreview.storage import prepare_photo
+from scripts.calibrate_support import compare_thresholds
 from scripts.demo import cases
 
 
@@ -40,6 +41,29 @@ def test_synthetic_pipeline_and_history_invariance():
                zip(results[0].detections[0].bbox, (152, 90, 435, 338), strict=True))
     assert results[0].explanation_status == "validated"
     assert results[2].missing_views == ["screen_closeup"]
+
+
+def test_support_calibration_keeps_evidence_gates_and_excludes_false_support():
+    rules = load_rules("config/rules.json")
+    conversation = {"item": "laptop", "damage": "screen_crack", "message_ids": ["report"]}
+    views = [{"usable": True, "photo_id": view, "view": view} for view in rules["views"]]
+
+    def validation_case(identifier, label, score, photos, text_status="available"):
+        return ({"claim_id": identifier, "item_type": "laptop", "adjudicated_label": label},
+                {"conversation": conversation, "photos": photos, "text_extraction_status": text_status,
+                 "detections": [{"damage_class": "screen_crack", "photo_id": "screen_closeup", "confidence": score}]})
+
+    examples = [validation_case("supported", "SUPPORTED", 0.55, views),
+                validation_case("manual", "MANUAL_REVIEW", 0.45, views),
+                validation_case("missing", "MORE_EVIDENCE_REQUIRED", 0.99, views[1:]),
+                validation_case("text", "MANUAL_REVIEW", 0.99, views, "unavailable")]
+    baseline, candidate = compare_thresholds(examples, rules, "screen_crack", 0.0)
+
+    assert baseline["supported_recall"] == 0
+    assert candidate["support_score"] == 0.55
+    assert candidate["supported_recall"] == 1 and candidate["false_support_rate"] == 0
+    assert candidate["decision_accuracy"] == 1
+    assert rules["damage"]["screen_crack"]["support_score"] == 0.80
 
 
 @pytest.mark.parametrize(("submitted_view", "expected_status", "expected_issues"), [

@@ -98,6 +98,17 @@ python -m scripts.evaluate_workflow --manifest data/workflow.jsonl --split data/
 
 The report ties accuracy, the manual-review rate, extraction and explanation availability, and median inference time to the exact artifact bundle and dataset fingerprints. Both detector and workflow reports repeat the manifest's declared data sources. Older rows without a source appear as `unspecified`. Compare decision accuracy against the majority-class baseline and inspect precision and recall for `SUPPORTED`. The false-support rate is the share of claims adjudicated as a different status that were predicted as `SUPPORTED`. Rates with no applicable cases are reported as `null`. Record detector mAP separately. Measure active adjuster time in the pilot below.
 
+Fit a candidate support threshold on the validation partition, with the same model bundle and evidence rules. The command preserves the view, quality, and conversation gates. It writes candidate rules only when the observed validation results satisfy the false-support limit and recover a supported claim.
+
+```sh
+python -m scripts.calibrate_support --manifest data/workflow.jsonl --split data/split.json \
+  --damage screen_crack --max-false-support-rate 0 --candidate-rules artifacts/candidate-rules.json
+RULES_PATH=artifacts/candidate-rules.json python -m scripts.evaluate_workflow \
+  --manifest data/workflow.jsonl --split data/split.json --partition test
+```
+
+Use the candidate as input to a sealed test and an insurer review of both missed and false support. Zero observed failures on a small validation set gives limited evidence about future cases.
+
 ## Decision and pilot measurement
 
 ```sh
