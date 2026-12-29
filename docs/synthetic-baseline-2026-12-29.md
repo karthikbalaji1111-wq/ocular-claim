@@ -5,7 +5,7 @@ The detector, view classifier, and text model were trained locally and loaded to
 | Check | Measured on synthetic test inputs |
 | --- | --- |
 | Data | 108 generated claims, split into 72 train, 18 validation, and 18 test. The test split contains 33 images. |
-| Crack detector | mAP@0.50 was 0.56%. mAP@0.50:0.95 was 0.25%. Both use the snapshot described below. |
+| Crack detector | mAP@0.50 was 0.56%. mAP@0.50:0.95 was 0.25%. The checkpoint selected after all four training epochs achieved these same scores. |
 | Photo-view classifier | 31 of 33 images classified correctly. It exceeded the confidence threshold on 31 images and classified 30 of those correctly. |
 | Text extraction | 15 of 18 expected JSON results matched exactly. |
 | Text explanation references | 18 of 18 expected references matched in the isolated text test. The fused workflow accepted grounded explanations for 15 of 18 claims. |
@@ -14,7 +14,7 @@ The detector, view classifier, and text model were trained locally and loaded to
 
 ## Reproducing the evaluation
 
-Use the [generated dataset and model training commands](models.md) with seed `1042`. The measured view and text artifacts used eight and thirty training epochs, respectively. The detector snapshot came from a from-scratch training run with batch size one and image resize limits of 160 and 320. The longer detector experiment continued separately after this snapshot was taken.
+Use the [generated dataset and model training commands](models.md) with seed `1042`. The measured view and text artifacts used eight and thirty training epochs, respectively. The detector selected epoch two out of a four-epoch, from-scratch run with batch size one and image resize limits of 160 and 320. The manual [synthetic benchmark workflow](../.github/workflows/synthetic-benchmark.yml) runs the same pipeline on GitHub and returns the reports as an artifact.
 
 - Held-out claim manifest SHA-256 `94e0bcef7327ef8992431c80e9360d0c2cde2f038c5ce898396ec6c30b949e38`
 - Shared split SHA-256 `edb17f3a99d541a3d9d3b63386709e4fd282a284cc16cd17143b3166e3ca16dd`
