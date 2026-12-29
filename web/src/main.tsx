@@ -140,7 +140,7 @@ function ReviewForm({ claimId, detail, token, onSaved }: { claimId: string; deta
     {!detail.assessment && detail.job.status === "failed" && <p className="notice">Analysis is unavailable. Review the submitted evidence before recording a human decision.</p>}
     {detail.assessment || detail.job.status === "failed" || (awaitingAnalysis && takeover) ? <form onSubmit={submit}>
       {awaitingAnalysis && <p className="notice">Recording a human-only decision stops analysis of this evidence revision.</p>}
-      <label>Decision<select value={decision} onChange={(event) => setDecision(event.target.value as Decision)}>
+      <label>Decision<select aria-label="Decision" value={decision} onChange={(event) => setDecision(event.target.value as Decision)}>
         {decisions.map((value) => <option key={value} value={value}>{human(value)}</option>)}
       </select></label>
       <label>{detail.assessment && decision !== detail.assessment.status ? "Override reason" : "Decision reason"}
