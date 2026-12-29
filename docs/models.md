@@ -45,6 +45,16 @@ Annotate each visually distinguishable crack region with the smallest enclosing 
 
 The splitter assigns whole claims to 70/15/15 approximately, uses a published seed, and rejects exact duplicates across claims. Before splitting, group repeated submissions of the same incident or device into one effective claim group and review perceptual near-duplicates. Check positive representation in each split and stratify manually at the group level if needed. Seal the test manifest and save its checksum.
 
+Convert a local COCO export after checking its source permissions and reviewing the image groups. Supply a JSON object with the original image filenames as keys and verified claim or device groups as values. Supply a category map such as `{"crack": "screen_crack"}` separately. The importer includes images without mapped boxes as detector negatives, so verify that they are genuinely negative for the mapped classes.
+
+```sh
+python -m scripts.import_coco --annotations approved-data/instances.json --images approved-data/images \
+  --groups approved-data/groups.json --categories approved-data/categories.json \
+  --source reviewed-screen-images --output artifacts/imported-screen-images
+```
+
+One candidate for detector development is labto's laptop-screen export, which the publisher lists as CC BY 4.0. It includes multiple damage categories and should be reviewed for device grouping, labeling quality, and permitted use before training. It supplies detection images. Insurer conversations, claim outcomes, and adjuster timings need their own evidence. [Dataset version and COCO export](https://universe.roboflow.com/labto/laptop-screen-damage-detection-kuja2/dataset/1)
+
 ```sh
 python -m pip install -r requirements-train.txt
 python -m scripts.detector split --manifest data/photos.jsonl --split data/split.json --seed 1042
