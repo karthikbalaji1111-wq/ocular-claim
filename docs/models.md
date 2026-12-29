@@ -1,5 +1,16 @@
 # Dataset and model artifacts
 
+## Generated development dataset
+
+Generate a local corpus of laptop illustrations, conversations, and known outcomes. Use this data to exercise training and evaluation while collecting adjudicated insurance claims. The generator does not use data or images from an outside source.
+
+```sh
+python -m pip install -r requirements.txt
+python -m scripts.synthetic_dataset --output artifacts/synthetic-claims --seed 1042
+```
+
+The output includes detector boxes in `photos.jsonl`, per-claim evidence in `workflow.jsonl`, and one shared `split.json`. Each split includes cracked screens, intact screens with reported damage, missing close-ups, unrecognized views, and reports of unsupported water damage. The manifest rows and `provenance.json` identify the data as synthetic. Use the generated `split.json` for both evaluation commands. The command requires a new output directory to protect existing data. Scores on these illustrations describe synthetic pipeline behavior only.
+
 ## Detector dataset
 
 Use one JSON object per line. Paths are relative to the manifest. Specify pixel-coordinate boxes `[left, top, right, bottom]` over losslessly normalized, EXIF-oriented photos, with exclusive right and bottom image boundaries.
