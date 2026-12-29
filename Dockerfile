@@ -1,8 +1,11 @@
-FROM registry.access.redhat.com/ubi9/ubi-minimal:9.8 AS system
+FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9 AS system
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 \
     PATH=/opt/claimreview/bin:$PATH HOME=/tmp
-RUN microdnf install -y --setopt=install_weak_deps=0 python3.11 libgomp libstdc++ && \
-    microdnf clean all
+RUN microdnf update -y && \
+    microdnf install -y --setopt=install_weak_deps=0 python3.11 libgomp libstdc++ && \
+    microdnf clean all && \
+    printf '%s\n' 'claimreview:x:10001:' >> /etc/group && \
+    printf '%s\n' 'claimreview:x:10001:10001:Claim Review:/tmp:/sbin/nologin' >> /etc/passwd
 
 FROM system AS dependencies
 WORKDIR /build
