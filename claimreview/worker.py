@@ -11,7 +11,7 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 
 from claimreview.artifacts import validate_manifest
-from claimreview.config import Secodexttings, load_rules
+from claimreview.config import Settings, load_rules
 from claimreview.db import audit, connect
 from claimreview.evidence import analyze
 from claimreview.insurer import DeliveryError, InsurerClient
