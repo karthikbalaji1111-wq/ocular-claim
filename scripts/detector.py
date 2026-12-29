@@ -120,7 +120,7 @@ def train(args):
     input_resize = {"min_size": args.min_size, "max_size": args.max_size}
     net = fasterrcnn_resnet50_fpn_v2(
         weights=FasterRCNN_ResNet50_FPN_V2_Weights.COCO_V1 if args.pretrained else None,
-        weights_backbone=None, **input_resize,
+        weights_backbone=None, box_score_thresh=0.0, **input_resize,
     )
     width = net.roi_heads.box_predictor.cls_score.in_features
     net.roi_heads.box_predictor = FastRCNNPredictor(width, len(classes) + 1)
@@ -131,16 +131,18 @@ def train(args):
     best = -1
     for epoch in range(args.epochs):
         net.train()
+        loss_total = 0.0
         for images, targets in training:
             optimizer.zero_grad()
             loss = sum(net([image.to(args.device) for image in images],
                            [{key: value.to(args.device) for key, value in target.items()} for target in targets]).values())
             if not torch.isfinite(loss):
                 raise ValueError("Training loss diverged")
+            loss_total += loss.detach().item()
             loss.backward()
             optimizer.step()
         report = score(net, validation, classes, args.device)
-        print(json.dumps({"epoch": epoch + 1, "split": "validation",
+        print(json.dumps({"epoch": epoch + 1, "split": "validation", "mean_training_loss": loss_total / len(training),
                           "declared_image_sources": source_counts(parts["validation"]), **report}), flush=True)
         if report["mAP@0.50:0.95"] > best:
             best = report["mAP@0.50:0.95"]

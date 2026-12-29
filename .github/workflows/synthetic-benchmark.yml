@@ -8,6 +8,10 @@ on:
         required: true
         type: number
         default: 1
+      use_coco_weights:
+        description: Initialize the detector from upstream torchvision COCO weights
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,13 +35,18 @@ jobs:
       - name: Generate and train on synthetic claims
         env:
           DETECTOR_EPOCHS: ${{ inputs.detector_epochs }}
+          USE_COCO_WEIGHTS: ${{ inputs.use_coco_weights }}
         run: |
           mkdir -p reports
           python -m scripts.synthetic_dataset --output artifacts/claims --seed 1042
           cp artifacts/claims/provenance.json reports/dataset-provenance.json
+          detector_args=(--batch-size 1 --epochs "$DETECTOR_EPOCHS" --min-size 160 --max-size 320)
+          if [ "$USE_COCO_WEIGHTS" = "true" ]; then
+            detector_args+=(--pretrained)
+          fi
           python -m scripts.detector train --manifest artifacts/claims/photos.jsonl \
             --split artifacts/claims/split.json --checkpoint artifacts/models/detector.pt \
-            --batch-size 1 --epochs "$DETECTOR_EPOCHS" --min-size 160 --max-size 320 > reports/detector-training.log
+            "${detector_args[@]}" > reports/detector-training.log
           python -m scripts.view_classifier --manifest artifacts/claims/photos.jsonl \
             --split artifacts/claims/split.json --output artifacts/models/view > reports/view.jsonl
           python -m scripts.text_model --manifest artifacts/claims/text_examples.jsonl \
