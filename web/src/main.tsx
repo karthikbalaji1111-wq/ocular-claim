@@ -116,7 +116,7 @@ function ReviewForm({ claimId, detail, token, realMode, onSaved }: {
   const failedDelivery = detail.dispositions.find((entry) => entry.delivery_status === "failed");
   const pendingDelivery = detail.dispositions.find((entry) =>
     entry.delivery_status !== "failed" && entry.delivery_error === "INSURER_CONFIRMATION_PENDING");
-  const [decision, setDecision] = useState<Decision>(detail.assessment?.status ?? "MANUAL_REVIEW");
+  const [decision, setDecision] = useState<Decision | "">("");
   const [deviceConfirmed, setDeviceConfirmed] = useState(false);
   const needsDeviceConfirmation = realMode && decision === "SUPPORTED";
   const [reason, setReason] = useState("");
@@ -127,6 +127,7 @@ function ReviewForm({ claimId, detail, token, realMode, onSaved }: {
   const [request, setRequest] = useState<{ body: string; key: string } | null>(null);
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (!decision) return;
     setBusy(true);
     setError("");
     const body = JSON.stringify({ decision, reason: reason.trim(), expected_revision: latest?.revision ?? 0,
@@ -159,18 +160,19 @@ function ReviewForm({ claimId, detail, token, realMode, onSaved }: {
     {!detail.assessment && detail.job.status === "failed" && <p className="notice">Analysis is unavailable. Review the submitted evidence before recording a human decision.</p>}
     {detail.assessment || detail.job.status === "failed" || (awaitingAnalysis && takeover) ? <form onSubmit={submit}>
       {awaitingAnalysis && <p className="notice">Recording a human-only decision stops analysis of this evidence revision.</p>}
-      <label>Decision<select aria-label="Decision" value={decision} onChange={(event) => setDecision(event.target.value as Decision)}>
+      <label>Decision<select aria-label="Decision" required value={decision} onChange={(event) => setDecision(event.target.value as Decision | "")}>
+        <option value="" disabled>Select a decision</option>
         {decisions.map((value) => <option key={value} value={value}>{human(value)}</option>)}
       </select></label>
       {needsDeviceConfirmation && <label className="device-confirmation">
         <input type="checkbox" required checked={deviceConfirmed} onChange={(event) => setDeviceConfirmed(event.target.checked)} />
         I verified that the submitted photos show the device insured under this claim.
       </label>}
-      <label>{detail.assessment && decision !== detail.assessment.status ? "Override reason" : "Decision reason"}
+      <label>{detail.assessment && decision && decision !== detail.assessment.status ? "Override reason" : "Decision reason"}
         <textarea required maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)}
           placeholder="Record the evidence behind your decision." />
       </label>
-      <button className="primary" type="submit" disabled={busy || !reason.trim() || (needsDeviceConfirmation && !deviceConfirmed)}>{busy ? "Saving…" : "Record disposition"}</button>
+      <button className="primary" type="submit" disabled={busy || !decision || !reason.trim() || (needsDeviceConfirmation && !deviceConfirmed)}>{busy ? "Saving…" : "Record disposition"}</button>
       {error && <p role="alert" className="error">{error}</p>}
       {awaitingAnalysis && <button type="button" className="text-button" onClick={() => setTakeover(false)}>Wait for analysis</button>}
     </form> : awaitingAnalysis ? <button className="text-button" onClick={() => setTakeover(true)}>Start human-only review</button> :

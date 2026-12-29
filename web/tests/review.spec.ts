@@ -8,7 +8,11 @@ test("shows protected photo overlay and exports an adjuster override", async ({ 
   await expect(page.getByAltText("Claim photo p-screen, screen closeup")).toBeVisible();
   await expect(page.locator("#photo-p-screen .detection")).toContainText("screen crack");
   await expect(page.getByRole("link", { name: "Message m-01" })).toHaveAttribute("href", "#message-m-01");
-  await page.getByLabel("Decision", { exact: true }).selectOption("MANUAL_REVIEW");
+  const decision = page.getByLabel("Decision", { exact: true });
+  await expect(decision).toHaveValue("");
+  await page.getByLabel("Decision reason").fill("The device identifier requires an adjuster check.");
+  await expect(page.getByRole("button", { name: "Record disposition" })).toBeDisabled();
+  await decision.selectOption("MANUAL_REVIEW");
   await page.getByLabel("Override reason").fill("The device identifier requires an adjuster check.");
   await page.getByRole("button", { name: "Record disposition" }).click();
   await expect(page.getByText(/Revision \d+ · Export Completed/)).toBeVisible({ timeout: 20_000 });
