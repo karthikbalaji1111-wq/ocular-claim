@@ -66,6 +66,22 @@ class EvidenceTests(unittest.TestCase):
 
 
 class DataTests(unittest.TestCase):
+    def test_failed_checkpoint_write_preserves_previous_weights(self):
+        from scripts.detector import save_checkpoint
+
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "detector.pt"
+            checkpoint.write_bytes(b"previous good checkpoint")
+
+            def interrupted(_, path):
+                path.write_bytes(b"partial checkpoint")
+                raise OSError("interrupted")
+
+            with self.assertRaisesRegex(OSError, "interrupted"):
+                save_checkpoint(checkpoint, {}, interrupted)
+            self.assertEqual(checkpoint.read_bytes(), b"previous good checkpoint")
+            self.assertEqual(list(checkpoint.parent.iterdir()), [checkpoint])
+
     def test_split_by_claim_and_reject_overlap(self):
         rows = [{"claim_id": str(ident), "image": str(photo)} for ident in range(12) for photo in range(3)]
         split = make_split(rows, 1042)

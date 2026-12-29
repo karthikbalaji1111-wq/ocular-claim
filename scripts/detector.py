@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from scripts.model_data import make_split, partition, read_dataset, source_counts
 
@@ -100,6 +101,14 @@ def configure(seed):
         torch.backends.cudnn.benchmark = False
 
 
+def save_checkpoint(path, payload, save):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".detector-", dir=path.parent) as directory:
+        staged = Path(directory) / path.name
+        save(payload, staged)
+        staged.replace(path)
+
+
 def train(args):
     import torch
     from torchvision.models.detection import FasterRCNN_ResNet50_FPN_V2_Weights, fasterrcnn_resnet50_fpn_v2
@@ -132,12 +141,11 @@ def train(args):
             optimizer.step()
         report = score(net, validation, classes, args.device)
         print(json.dumps({"epoch": epoch + 1, "split": "validation",
-                          "declared_image_sources": source_counts(parts["validation"]), **report}))
+                          "declared_image_sources": source_counts(parts["validation"]), **report}), flush=True)
         if report["mAP@0.50:0.95"] > best:
             best = report["mAP@0.50:0.95"]
-            args.checkpoint.parent.mkdir(parents=True, exist_ok=True)
-            torch.save({"classes": classes, "state_dict": net.state_dict(), "input_resize": input_resize},
-                       args.checkpoint)
+            save_checkpoint(args.checkpoint, {"classes": classes, "state_dict": net.state_dict(),
+                                              "input_resize": input_resize}, torch.save)
 
 
 def evaluate(args):
@@ -181,6 +189,8 @@ def main():
     elif args.action == "train":
         if not 64 <= args.min_size <= args.max_size <= 4096:
             parser.error("Training sizes must satisfy 64 <= --min-size <= --max-size <= 4096")
+        if args.epochs < 1 or args.batch_size < 1 or not 0 < args.lr < 1:
+            parser.error("Use positive epochs and batch size and a learning rate between zero and one")
         train(args)
     else:
         evaluate(args)
