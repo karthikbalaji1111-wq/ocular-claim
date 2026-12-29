@@ -1,4 +1,4 @@
-FROM cgr.dev/chainguard/wolfi-base:latest AS system
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:046a67617955321254c25dcffa15f1e0d237249e244286edebf0e3a4ea526a22 AS system
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 \
     PATH=/opt/claimreview/bin:$PATH HOME=/tmp
 RUN apk upgrade --no-cache && apk add --no-cache python-3.11 libgomp libstdc++ && \
