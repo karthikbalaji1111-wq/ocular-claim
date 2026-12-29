@@ -15,12 +15,17 @@ type Evidence = {
   independent_review_flags: string[]; versions: Record<string, string>; rules_version: string;
   visual_findings: Record<string, { observation: string; missing_views: string[]; photo_ids: string[] }>;
 };
+type DispositionEntry = {
+  id: string; revision: number; evidence_revision: number; assessment_available: boolean;
+  decision: Decision; reason: string; actor: string; overrides: boolean;
+  delivery_status: string; delivery_attempts: number; delivery_job_id: string; delivery_error: string | null;
+};
 type Detail = {
   claim: { external_id: string; item: string; evidence_revision: number; messages: { id: string; role: string; text: string }[] };
   job: { status: string; attempts: number; last_error: string | null }; photos: Photo[];
   assessment: Evidence | null;
   assessment_history: { evidence_revision: number; finding: Evidence; created_at: string }[];
-  dispositions: { id: string; revision: number; evidence_revision: number; assessment_available: boolean; decision: Decision; reason: string; actor: string; overrides: boolean; delivery_status: string; delivery_attempts: number }[];
+  dispositions: DispositionEntry[];
 };
 type Session = { mode: string; role: string; subject: string };
 
@@ -106,6 +111,9 @@ function PhotoCard({ photo, claimId, token, evidence }: { photo: Photo; claimId:
 
 function ReviewForm({ claimId, detail, token, onSaved }: { claimId: string; detail: Detail; token: string; onSaved: () => void }) {
   const latest = detail.dispositions[0];
+  const failedDelivery = detail.dispositions.find((entry) => entry.delivery_status === "failed");
+  const pendingDelivery = detail.dispositions.find((entry) =>
+    entry.delivery_status !== "failed" && entry.delivery_error === "INSURER_CONFIRMATION_PENDING");
   const [decision, setDecision] = useState<Decision>(detail.assessment?.status ?? "MANUAL_REVIEW");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -137,6 +145,12 @@ function ReviewForm({ claimId, detail, token, onSaved }: { claimId: string; deta
   return <section className="panel">
     <div className="section-head"><h2>Adjuster disposition</h2>{latest && <Status value={latest.decision} />}</div>
     {latest && <p className="muted">Revision {latest.revision} · Export {human(latest.delivery_status)} · {latest.actor}</p>}
+    {failedDelivery && <p className="error" role="alert">
+      Insurer export failed for review revision {failedDelivery.revision}. Give operations delivery job {failedDelivery.delivery_job_id}.
+    </p>}
+    {pendingDelivery && <p className="notice" role="status">
+      Awaiting insurer confirmation for review revision {pendingDelivery.revision}. Delivery will retry automatically.
+    </p>}
     {!detail.assessment && detail.job.status === "failed" && <p className="notice">Analysis is unavailable. Review the submitted evidence before recording a human decision.</p>}
     {detail.assessment || detail.job.status === "failed" || (awaitingAnalysis && takeover) ? <form onSubmit={submit}>
       {awaitingAnalysis && <p className="notice">Recording a human-only decision stops analysis of this evidence revision.</p>}
@@ -156,6 +170,7 @@ function ReviewForm({ claimId, detail, token, onSaved }: { claimId: string; deta
       {detail.dispositions.map((entry) => <article key={entry.id} className="event">
         <b>Revision {entry.revision} · {human(entry.decision)}{entry.overrides ? " · Override" : ""}</b>
         <p>{entry.reason}</p><small>Evidence revision {entry.evidence_revision} · {entry.assessment_available ? "With machine assessment" : "Human-only review"} · {entry.actor} · Export {human(entry.delivery_status)} · {entry.delivery_attempts} attempts</small>
+        {entry.delivery_error && <small>{human(entry.delivery_error)}</small>}
       </article>)}
     </details>}
   </section>;

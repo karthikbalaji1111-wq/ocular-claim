@@ -13,6 +13,12 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: Oldest ready insurer export has waited more than five minutes
+      - alert: ClaimReviewTerminalDeliveryFailure
+        expr: max(claimreview_jobs{kind="delivery",status="failed"}) > 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: A terminal insurer export failure needs reconciliation
       - alert: ClaimReviewUnservedModelBundle
         expr: max(claimreview_unserved_analysis_jobs) > 0
         for: 5m

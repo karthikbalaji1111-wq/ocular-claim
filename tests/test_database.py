@@ -159,6 +159,7 @@ def test_human_takeover_fences_an_active_analysis_and_stabilizes_outbox():
 
     import httpx
 
+    from claimreview.api import detail
     from claimreview.insurer import InsurerClient
     from claimreview.schema import Disposition
     from claimreview.service import disposition, enqueue_analysis
@@ -202,6 +203,9 @@ def test_human_takeover_fences_an_active_analysis_and_stabilizes_outbox():
             assert event[0]["analysis_status"] == "unavailable"
             assert event[0]["event_id"] == str(event_id)
         process(config, None, None, None, None, delivery, insurer)
+        review = detail(claim_id, config, actor)["dispositions"][0]
+        assert review["delivery_job_id"] == delivery["id"]
+        assert review["delivery_error"] == "INSURER_CONFIRMATION_PENDING"
         with connect(config) as conn:
             status = conn.execute("SELECT status,last_error,available_at>now() AS deferred FROM jobs WHERE id=%s",
                                   (delivery["id"],)).fetchone()
@@ -213,6 +217,7 @@ def test_human_takeover_fences_an_active_analysis_and_stabilizes_outbox():
             assert retry["id"] == delivery["id"]
             assert snapshot_event(conn, retry) == event
         process(config, None, None, None, None, retry, insurer)
+        assert detail(claim_id, config, actor)["dispositions"][0]["delivery_error"] is None
         with connect(config) as conn:
             outcomes = conn.execute("SELECT outcome FROM job_attempts WHERE job_id=%s ORDER BY attempt_no",
                                     (delivery["id"],)).fetchall()

@@ -255,7 +255,8 @@ def detail(claim_id: UUID, config: Config, actor: Actor):
             claim.pop("history_flags")
             return {"claim": claim, "photos": photos, "job": {"status": job["status"]}}
         events = conn.execute(
-            "SELECT d.*,j.status AS delivery_status,j.attempts AS delivery_attempts "
+            "SELECT d.*,j.status AS delivery_status,j.attempts AS delivery_attempts,"
+            "j.id AS delivery_job_id,j.last_error AS delivery_error "
             "FROM dispositions d JOIN jobs j ON j.event_id=d.id WHERE d.claim_id=%s ORDER BY d.revision DESC",
             (claim_id,)).fetchall()
         history = conn.execute(
