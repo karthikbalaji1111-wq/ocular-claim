@@ -1,0 +1,199 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: claimreview
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: claimreview-api
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: claimreview-analysis
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector: {app: claimreview-api}
+  ports:
+    - {name: http, port: 8000, targetPort: http}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector: {app: claimreview-web}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: claimreview-api
+spec:
+  selector:
+    matchLabels: {app: claimreview-api}
+  template:
+    metadata:
+      labels: {app: claimreview-api}
+    spec:
+      serviceAccountName: claimreview-api
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: claimreview-api}}
+      containers:
+        - name: api
+          image: registry.example/claimreview-api:release
+          envFrom:
+            - configMapRef: {name: claimreview-model}
+            - configMapRef: {name: claimreview-runtime}
+            - secretRef: {name: claimreview-api}
+          env:
+            - {name: S3_REQUIRE_VERSION, value: "true"}
+          ports:
+            - {name: http, containerPort: 8000}
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: "2", memory: 2Gi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: models, mountPath: /models, readOnly: true}
+            - {name: temp, mountPath: /tmp}
+          readinessProbe: {httpGet: {path: /servingz, port: http}, periodSeconds: 10, timeoutSeconds: 5}
+          livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 20, timeoutSeconds: 3}
+      volumes:
+        - name: models
+          persistentVolumeClaim: {claimName: claimreview-models, readOnly: true}
+        - {name: temp, emptyDir: {sizeLimit: 128Mi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: claimreview-analysis
+spec:
+  selector:
+    matchLabels: {app: claimreview-analysis}
+  template:
+    metadata:
+      labels: {app: claimreview-analysis}
+    spec:
+      serviceAccountName: claimreview-analysis
+      terminationGracePeriodSeconds: 305
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: claimreview-analysis}}
+      containers:
+        - name: worker
+          image: registry.example/claimreview-worker:release
+          envFrom:
+            - configMapRef: {name: claimreview-model}
+            - configMapRef: {name: claimreview-runtime}
+            - secretRef: {name: claimreview-analysis}
+          env:
+            - {name: WORKER_KIND, value: analysis}
+            - {name: S3_REQUIRE_VERSION, value: "true"}
+            - {name: OMP_NUM_THREADS, value: "2"}
+            - {name: WORKER_READY_FILE, value: /tmp/model-ready}
+          startupProbe:
+            exec: {command: [test, -f, /tmp/model-ready]}
+            periodSeconds: 10
+            failureThreshold: 36
+          readinessProbe:
+            exec: {command: [test, -f, /tmp/model-ready]}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: "2", memory: 4Gi}
+            limits: {cpu: "4", memory: 8Gi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: models, mountPath: /models, readOnly: true}
+            - {name: temp, mountPath: /tmp}
+      volumes:
+        - name: models
+          persistentVolumeClaim: {claimName: claimreview-models, readOnly: true}
+        - {name: temp, emptyDir: {sizeLimit: 512Mi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: claimreview-delivery
+spec:
+  selector:
+    matchLabels: {app: claimreview-delivery}
+  template:
+    metadata:
+      labels: {app: claimreview-delivery}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 305
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: delivery
+          image: registry.example/claimreview-api:release
+          command: [python, -m, claimreview.worker]
+          envFrom:
+            - configMapRef: {name: claimreview-runtime}
+            - secretRef: {name: claimreview-delivery}
+          env:
+            - {name: WORKER_KIND, value: delivery}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: claimreview-web
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: claimreview-web}
+  template:
+    metadata:
+      labels: {app: claimreview-web}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: web
+          image: registry.example/claimreview-web:release
+          env:
+            - name: OIDC_BROWSER_ORIGIN
+              valueFrom:
+                configMapKeyRef: {name: claimreview-runtime, key: OIDC_BROWSER_ORIGIN}
+          ports:
+            - {name: http, containerPort: 8080}
+          resources:
+            requests: {cpu: 100m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          readinessProbe: {httpGet: {path: /healthz, port: http}}
+          livenessProbe: {httpGet: {path: /healthz, port: http}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-ingress
+spec:
+  podSelector: {matchLabels: {app: claimreview-api}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: claimreview-web}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+      ports:
+        - {port: 8000, protocol: TCP}

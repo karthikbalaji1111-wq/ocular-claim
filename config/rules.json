@@ -1,0 +1,14 @@
+{
+  "version": "laptop-evidence-v1",
+  "views": ["device_overview", "screen_closeup"],
+  "quality": {"minimum_edge": 320, "minimum_contrast": 13, "minimum_detail": 1.0, "maximum_clipped_fraction": 0.75},
+  "damage": {
+    "screen_crack": {
+      "item": "laptop",
+      "required_views": ["device_overview", "screen_closeup"],
+      "detection_views": ["screen_closeup"],
+      "uncertain_score": 0.25,
+      "support_score": 0.80
+    }
+  }
+}

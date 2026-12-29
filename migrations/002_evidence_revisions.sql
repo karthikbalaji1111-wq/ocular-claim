@@ -1,0 +1,15 @@
+ALTER TABLE claims ADD COLUMN evidence_revision integer NOT NULL DEFAULT 1 CHECK (evidence_revision > 0);
+ALTER TABLE photos ADD COLUMN evidence_revision integer NOT NULL DEFAULT 1 CHECK (evidence_revision > 0);
+ALTER TABLE photos ADD COLUMN normalized_digest text;
+ALTER TABLE assessments ADD COLUMN evidence_revision integer NOT NULL DEFAULT 1 CHECK (evidence_revision > 0);
+ALTER TABLE assessments DROP CONSTRAINT assessments_pkey;
+ALTER TABLE assessments ADD PRIMARY KEY (claim_id, evidence_revision);
+ALTER TABLE dispositions ADD COLUMN evidence_revision integer NOT NULL DEFAULT 1 CHECK (evidence_revision > 0);
+ALTER TABLE dispositions ADD COLUMN assessment_available boolean NOT NULL DEFAULT true;
+ALTER TABLE jobs ADD COLUMN evidence_revision integer NOT NULL DEFAULT 1 CHECK (evidence_revision > 0);
+ALTER TABLE jobs ADD COLUMN requested_bundle text;
+DROP INDEX one_analysis_per_claim;
+CREATE UNIQUE INDEX one_analysis_per_evidence_revision ON jobs (claim_id, evidence_revision) WHERE kind = 'analysis';
+CREATE INDEX jobs_bundle_queue ON jobs (kind, requested_bundle, available_at) WHERE status IN ('queued', 'running');
+CREATE INDEX photos_claim_evidence_revision ON photos (claim_id, evidence_revision);
+ALTER TABLE dispositions ADD COLUMN event_schema_version integer NOT NULL DEFAULT 1 CHECK (event_schema_version IN (1, 2));

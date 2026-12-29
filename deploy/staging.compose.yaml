@@ -1,0 +1,131 @@
+name: claimreview-staging
+
+x-models: &models
+  DETECTOR_PATH: /models/detector.pt
+  VIEW_MODEL_DIR: /models/view
+  TRANSFORMER_DIR: /models/text
+  MODEL_MANIFEST: /models/manifest.json
+  MODEL_MANIFEST_SHA256: ${MODEL_MANIFEST_SHA256:?set MODEL_MANIFEST_SHA256}
+  MODEL_VERSION: ${MODEL_VERSION:?set MODEL_VERSION}
+  VIEW_MODEL_VERSION: ${VIEW_MODEL_VERSION:?set VIEW_MODEL_VERSION}
+  TEXT_MODEL_VERSION: ${TEXT_MODEL_VERSION:?set TEXT_MODEL_VERSION}
+
+x-storage: &storage
+  S3_ENDPOINT: ${S3_ENDPOINT:-}
+  S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET}
+  S3_REQUIRE_VERSION: ${S3_REQUIRE_VERSION:-true}
+  AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+  AWS_EC2_METADATA_DISABLED: ${AWS_EC2_METADATA_DISABLED:-true}
+
+x-app-security: &app-security
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  db:
+    profiles: [local-db]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: claims
+      POSTGRES_USER: ${POSTGRES_USER:-claimreview_migrator}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes: [db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d claims"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  object:
+    profiles: [synthetic-storage]
+    image: chrislusf/seaweedfs:4.59
+    command: ["mini", "-dir=/data", "-ip=object", "-ip.bind=0.0.0.0"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${OBJECT_ADMIN_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${OBJECT_ADMIN_SECRET_KEY:-}
+    volumes: [seaweed-data:/data]
+
+  migrate:
+    image: ${API_IMAGE:?set API_IMAGE}
+    environment:
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:?set MIGRATION_DATABASE_URL}
+    command: ["python", "-m", "claimreview.db"]
+
+  api:
+    <<: *app-security
+    image: ${API_IMAGE:?set API_IMAGE}
+    environment:
+      <<: [*models, *storage]
+      APP_MODE: real
+      DEPLOYMENT_TENANT: ${DEPLOYMENT_TENANT:?set DEPLOYMENT_TENANT}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      AWS_ACCESS_KEY_ID: ${API_STORAGE_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${API_STORAGE_SECRET_KEY:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:?set OIDC_ISSUER}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:?set OIDC_AUDIENCE}
+      OIDC_JWKS_URL: ${OIDC_JWKS_URL:?set OIDC_JWKS_URL}
+      OIDC_BROWSER_CLIENT_ID: ${OIDC_BROWSER_CLIENT_ID:?set OIDC_BROWSER_CLIENT_ID}
+      OIDC_BROWSER_SCOPE: ${OIDC_BROWSER_SCOPE:-openid profile}
+      PHOTO_GRANT_SECRET: ${PHOTO_GRANT_SECRET:?set PHOTO_GRANT_SECRET}
+    volumes: ["${MODEL_ARTIFACT_DIR:?set MODEL_ARTIFACT_DIR}:/models:ro"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/servingz',timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+
+  worker:
+    <<: *app-security
+    image: ${WORKER_IMAGE:?set WORKER_IMAGE}
+    environment:
+      <<: [*models, *storage]
+      APP_MODE: real
+      WORKER_KIND: analysis
+      DEPLOYMENT_TENANT: ${DEPLOYMENT_TENANT:?set DEPLOYMENT_TENANT}
+      DATABASE_URL: ${ANALYSIS_DATABASE_URL:?set ANALYSIS_DATABASE_URL}
+      AWS_ACCESS_KEY_ID: ${ANALYSIS_STORAGE_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${ANALYSIS_STORAGE_SECRET_KEY:-}
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-2}
+    volumes: ["${MODEL_ARTIFACT_DIR:?set MODEL_ARTIFACT_DIR}:/models:ro"]
+    stop_grace_period: 5m
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  delivery:
+    <<: *app-security
+    image: ${API_IMAGE:?set API_IMAGE}
+    command: ["python", "-m", "claimreview.worker"]
+    environment:
+      APP_MODE: real
+      WORKER_KIND: delivery
+      DEPLOYMENT_TENANT: ${DEPLOYMENT_TENANT:?set DEPLOYMENT_TENANT}
+      DATABASE_URL: ${DELIVERY_DATABASE_URL:?set DELIVERY_DATABASE_URL}
+      INSURER_RESULTS_URL: ${INSURER_RESULTS_URL:?set INSURER_RESULTS_URL}
+      INSURER_RESULTS_TOKEN: ${INSURER_RESULTS_TOKEN:-}
+      INSURER_TOKEN_URL: ${INSURER_TOKEN_URL:-}
+      INSURER_CLIENT_ID: ${INSURER_CLIENT_ID:-}
+      INSURER_CLIENT_SECRET: ${INSURER_CLIENT_SECRET:-}
+      INSURER_SCOPE: ${INSURER_SCOPE:-}
+    stop_grace_period: 5m
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  web:
+    image: ${WEB_IMAGE:?set WEB_IMAGE}
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      OIDC_BROWSER_ORIGIN: ${OIDC_BROWSER_ORIGIN:?set OIDC_BROWSER_ORIGIN}
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      api: {condition: service_healthy}
+
+volumes:
+  db-data:
+  seaweed-data:

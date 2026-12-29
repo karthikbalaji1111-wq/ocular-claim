@@ -1,0 +1,137 @@
+import base64
+from io import BytesIO
+
+from PIL import Image
+from fastapi.testclient import TestClient
+import pytest
+
+from claimreview.api import app, settings
+from claimreview.config import Settings, load_rules
+from claimreview.evidence import analyze
+from claimreview.models import DemoModels
+from claimreview.schema import Assessment, Photo
+from claimreview.storage import prepare_photo
+from scripts.demo import cases
+
+
+def test_synthetic_pipeline_and_history_invariance():
+    config = Settings(mode="demo")
+    rules = load_rules("config/rules.json")
+    results = []
+    for entry in cases():
+        store = {}
+        photos = []
+        for raw in entry["photos"]:
+            photo = Photo(**raw)
+            data, width, height, checksum = prepare_photo(photo)
+            assert width == 640 and height == 420 and checksum
+            store[photo.id] = data
+            photos.append({"storage_key": photo.id, "submitted_view": photo.view, "upload_id": photo.id})
+        claim = {"item": entry["item_type"], "messages": entry["messages"],
+                 "history_flags": entry.get("history_flags", [])}
+        results.append(Assessment(**analyze(claim, photos, store, DemoModels(), rules, config)))
+    assert [row.status for row in results] == [
+        "SUPPORTED", "MANUAL_REVIEW", "MORE_EVIDENCE_REQUIRED", "MANUAL_REVIEW", "SUPPORTED"]
+    assert results[0].detections == results[-1].detections
+    assert results[0].visual_findings == results[-1].visual_findings
+    assert results[0].reasons == results[-1].reasons
+    assert results[0].independent_review_flags != results[-1].independent_review_flags
+    assert all(abs(actual - expected) <= 4 for actual, expected in
+               zip(results[0].detections[0].bbox, (152, 90, 435, 338), strict=True))
+    assert results[0].explanation_status == "validated"
+    assert results[2].missing_views == ["screen_closeup"]
+
+
+def test_explanation_failure_preserves_structured_findings():
+    class UnavailableExplanation(DemoModels):
+        def explain(self, finding):
+            raise RuntimeError("offline")
+
+    entry = cases()[0]
+    photos = [{"storage_key": row["id"], "submitted_view": row["view"], "upload_id": row["id"]}
+              for row in entry["photos"]]
+    store = {row["id"]: base64.b64decode(row["content_base64"]) for row in entry["photos"]}
+    config = Settings(mode="demo")
+    result = analyze({"item": "laptop", "messages": entry["messages"], "history_flags": []},
+                     photos, store, UnavailableExplanation(), load_rules(config.rules_path), config)
+    assert result["status"] == "SUPPORTED"
+    assert result["detections"]
+    assert result["explanation"] is None
+    assert result["explanation_status"] == "unavailable"
+
+
+def test_mislabeled_and_oversize_dimensions_are_rejected():
+    stream = BytesIO()
+    Image.new("RGB", (6000, 32)).save(stream, "PNG")
+    with pytest.raises(ValueError):
+        prepare_photo(Photo(id="large", view="unknown", media_type="image/png",
+                            content_base64=base64.b64encode(stream.getvalue()).decode()))
+    clean = cases()[0]["photos"][0]
+    with pytest.raises(ValueError):
+        prepare_photo(Photo(**{**clean, "media_type": "image/jpeg"}))
+
+
+def test_missing_models_return_readiness_error():
+    config = Settings(mode="real", database_url="postgresql://unused/claims", photo_secret="x" * 40,
+                      oidc_issuer="https://identity.example", oidc_audience="claims",
+                      oidc_jwks="https://identity.example/jwks", insurer_url="https://insurer.example/reviews",
+                      insurer_token="configured", model_version="v1", view_version="v1",
+                      text_version="v1", detector="/missing/model.pt")
+    app.dependency_overrides[settings] = lambda: config
+    try:
+        client = TestClient(app)
+        assert client.get("/healthz").status_code == 200
+        ready = client.get("/readyz")
+        assert ready.status_code == 503
+        assert ready.json()["reason"] == "MODEL_ARTIFACTS_UNAVAILABLE"
+        assert client.get("/api/v1/session", headers={"Authorization": "Bearer demo-adjuster"}).status_code == 401
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_real_authentication_enforces_the_configured_tenant(monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from claimreview import auth
+
+    config = Settings(mode="real", deployment_tenant="sandbox", oidc_issuer="https://identity.example",
+                      oidc_jwks="https://identity.example/jwks", oidc_audience="claims")
+    monkeypatch.setattr(auth, "jwks", lambda _: SimpleNamespace(
+        get_signing_key_from_jwt=lambda token: SimpleNamespace(key="test-key")
+    ))
+    identity = {"sub": "reviewer", "tenant": "sandbox", "role": "adjuster"}
+    monkeypatch.setattr(auth.jwt, "decode", lambda *args, **kwargs: identity)
+    assert auth.authenticate(config, "Bearer test").tenant == "sandbox"
+    identity["tenant"] = "another-insurer"
+    with pytest.raises(HTTPException) as error:
+        auth.authenticate(config, "Bearer test")
+    assert error.value.status_code == 403
+
+
+def test_versioned_evidence_store_reuses_exact_object_version(monkeypatch):
+    from botocore.response import StreamingBody
+    from botocore.stub import Stubber
+
+    from claimreview.storage import EvidenceVersionUnavailable, ObjectStore
+
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test-key")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    storage = ObjectStore(Settings(s3_bucket="test-bucket", s3_require_version=True))
+    photo = b"synthetic normalized evidence"
+    key = "claims/test.png"
+    with Stubber(storage.client) as client:
+        client.add_response("head_bucket", {}, {"Bucket": storage.bucket})
+        client.add_response("get_bucket_versioning", {"Status": "Enabled"}, {"Bucket": storage.bucket})
+        client.add_response("put_object", {"VersionId": "v1"}, {"Bucket": storage.bucket, "Key": key,
+                                                          "Body": photo, "ContentType": "image/png"})
+        client.add_response("get_object", {"Body": StreamingBody(BytesIO(photo), len(photo))},
+                            {"Bucket": storage.bucket, "Key": key, "VersionId": "v1"})
+        client.add_response("put_object", {}, {"Bucket": storage.bucket, "Key": key,
+                                              "Body": photo, "ContentType": "image/png"})
+        storage.ready()
+        assert storage.get(key, storage.put(key, photo)) == photo
+        with pytest.raises(EvidenceVersionUnavailable):
+            storage.put(key, photo)

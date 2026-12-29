@@ -1,0 +1,7 @@
+fastapi==0.168.4
+uvicorn==0.34.3
+psycopg[binary]==3.2.9
+boto3==1.38.46
+Pillow==13.0.0
+PyJWT[crypto]==2.15.1
+httpx==0.28.1

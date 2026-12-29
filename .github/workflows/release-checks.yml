@@ -1,0 +1,89 @@
+name: Validate release images
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install uv==0.13.7
+      - run: sh scripts/lock_release.sh
+      - name: Reject high-severity dependency advisories in the web build tree
+        run: npm --prefix web audit --audit-level=high
+      - name: Build from locked dependencies
+        run: |
+          docker build --build-arg REQUIRE_LOCKS=1 --target api -t claimreview-api:candidate .
+          docker build --build-arg REQUIRE_LOCKS=1 --target worker -t claimreview-worker:candidate .
+          docker build --build-arg REQUIRE_LOCKS=1 -t claimreview-web:candidate web
+          mkdir -p artifacts
+          docker image inspect --format '{{.RepoTags}} {{.Id}}'             claimreview-api:candidate claimreview-worker:candidate claimreview-web:candidate > artifacts/image-ids.txt
+      - name: Exercise the candidate model image without network access
+        run: docker run --rm --network none claimreview-worker:candidate python -m scripts.verify_model_runtime
+      - name: Verify the database, worker, API, browser, and mock insurer
+        run: |
+          sh scripts/check_demo.sh
+          docker compose exec -T -e DEMO_API=http://api:8000 api python -m scripts.demo seed
+          npm --prefix web ci
+          npx --prefix web playwright install --with-deps chromium
+          npm --prefix web run test:e2e
+      - name: Generate API SBOM
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: claimreview-api:candidate
+          format: cyclonedx
+          output: artifacts/api.sbom.json
+      - name: Generate worker SBOM
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: claimreview-worker:candidate
+          format: cyclonedx
+          output: artifacts/worker.sbom.json
+      - name: Generate web SBOM
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: claimreview-web:candidate
+          format: cyclonedx
+          output: artifacts/web.sbom.json
+      - name: Scan API image
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: claimreview-api:candidate
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - name: Scan worker image
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: claimreview-worker:candidate
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - name: Scan web image
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: claimreview-web:candidate
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-evidence
+          path: |
+            artifacts/
+            requirements-runtime.lock.txt
+            requirements-worker.lock.txt
+            web/package-lock.json
+      - if: always()
+        run: docker compose down -v

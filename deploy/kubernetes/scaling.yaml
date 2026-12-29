@@ -1,0 +1,68 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: claimreview-api
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: claimreview-api}
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 65}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: claimreview-analysis
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: claimreview-analysis}
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 65}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: claimreview-delivery
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: claimreview-delivery}
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 65}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: claimreview-api
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: claimreview-api}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: claimreview-analysis
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: claimreview-analysis}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: claimreview-delivery
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: claimreview-delivery}}

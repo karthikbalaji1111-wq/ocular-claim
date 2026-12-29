@@ -1,0 +1,20 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: claimreview
+  namespace: claimreview
+spec:
+  ingressClassName: approved-ingress
+  tls:
+    - hosts: [claims.example.com]
+      secretName: claimreview-tls
+  rules:
+    - host: claims.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port: {number: 8080}

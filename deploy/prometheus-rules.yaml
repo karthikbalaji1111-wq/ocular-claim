@@ -1,0 +1,33 @@
+groups:
+  - name: claimreview
+    rules:
+      - alert: ClaimReviewAnalysisBacklog
+        expr: max(claimreview_queue_oldest_seconds{kind="analysis",status="queued"}) > 300
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: Oldest ready claim analysis has waited more than five minutes
+      - alert: ClaimReviewDeliveryBacklog
+        expr: max(claimreview_queue_oldest_seconds{kind="delivery",status="queued"}) > 300
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: Oldest ready insurer export has waited more than five minutes
+      - alert: ClaimReviewUnservedModelBundle
+        expr: max(claimreview_unserved_analysis_jobs) > 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: Queued claims have no compatible model worker
+      - alert: ClaimReviewExpiredLease
+        expr: max(claimreview_overdue_leases) > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: An expired worker lease has not been reclaimed
+      - alert: ClaimReviewRepeatedJobFailures
+        expr: max by (kind) (claimreview_job_attempts_last_15min{outcome=~"failed|expired"}) >= 5
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Multiple claim jobs failed or expired in the last fifteen minutes

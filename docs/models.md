@@ -1,0 +1,59 @@
+# Dataset and model artifacts
+
+## Detector dataset
+
+Use one JSON object per line. Paths are relative to the manifest. Specify pixel-coordinate boxes `[left, top, right, bottom]` over losslessly normalized, EXIF-oriented photos, with exclusive right and bottom image boundaries.
+
+```json
+{"claim_id":"C-101","image":"photos/c101-screen.png","boxes":[{"damage_class":"screen_crack","bbox":[92,115,371,290]}]}
+{"claim_id":"C-101","image":"photos/c101-overview.png","boxes":[]}
+```
+
+Annotate each visually distinguishable crack region with the smallest enclosing rectangle under a consistent annotation guide. Include intact, glare, reflections, protectors, and partially occluded screens. Use an empty box list only for an image reviewed as a negative at the configured labeling standard. Keep ambiguous images available for abstention studies and avoid silently treating them as negative labels. Document annotation disagreement and adjudication, provenance, consent or other processing authority, and cohort coverage.
+
+The splitter assigns whole claims to 70/15/15 approximately, uses a published seed, and rejects exact duplicates across claims. Before splitting, group repeated submissions of the same incident or device into one effective claim group and review perceptual near-duplicates. Check positive representation in each split and stratify manually at the group level if needed. Seal the test manifest and save its checksum.
+
+```sh
+python -m pip install -r requirements-train.txt
+python -m scripts.detector split --manifest data/photos.jsonl --split data/split.json --seed 1042
+python -m scripts.detector train --manifest data/photos.jsonl --split data/split.json \
+  --checkpoint artifacts/detector.pt --epochs 12 --seed 1042 --pretrained
+python -m scripts.detector evaluate --manifest data/photos.jsonl --split data/split.json \
+  --checkpoint artifacts/detector.pt --partition test
+```
+
+The first pretrained run downloads the selected torchvision COCO weights. Cache and record the upstream artifact digest beforehand in a controlled build environment. For GPU training use a matching PyTorch/torchvision CUDA environment and select `--device cuda` with `CUBLAS_WORKSPACE_CONFIG=:4096:8` when required by deterministic mode. Record the framework, hardware, seed, dataset checksum, split, and tuning parameters. The best checkpoint is picked by validation mAP@0.50:0.95. Frozen test results should report both AP metrics. The runtime detector class array must equal the sorted damage keys in `config/rules.json`.
+
+## Serving artifacts
+
+| Location | Artifact contract |
+| --- | --- |
+| `/models/detector.pt` | PyTorch tensor/state dictionary with `classes` and `state_dict` from the training command. Runtime loads with `weights_only=True`. |
+| `/models/view/` | Hugging Face image processor, local config, and safetensors weights for an image classifier. Include `device_overview`, `screen_closeup`, and `unknown` in `id2label`. Review the seeded threshold of 0.80 on validation and confirm device framing/quality errors end up in the unknown/gap path. |
+| `/models/text/` | Local Hugging Face seq2seq tokenizer, config and safetensors. Train or validate both prompt tasks implemented in `claimreview/models.py`. For `claim_extract_v1`, output exactly `item`, `damage`, and `cause` using snake-case or JSON null for unreported values. Preserve negation and label unsupported damage explicitly. For `claim_explain_v1`, copy one supplied reason/reference object as compact JSON. The service renders trusted text if the selected object matches. |
+
+Artifacts are frozen per rollout. Run `python -m scripts.model_manifest /path/to/release` to generate the inventory and configure its fingerprint as `MODEL_MANIFEST_SHA256`. Publish model cards, hashes, provenance, known failure slices, training and evaluation reports, and the approved operating thresholds in the release record. Build or provision artifacts on a controlled system, verify recorded checksums during deployment, and mount them read-only with access limited to deployment operators. Real mode loads models without network downloads or remote model code. An absent or incompatible model prevents the worker from announcing readiness. The CPU image is the default staging image. A GPU image requires a compatible torch/CUDA build and a configured GPU runtime.
+
+## Held-out workflow evaluation
+
+Use a separate one-line-per-claim manifest covering the same full set of claim IDs as the frozen split. Supply approved images relative to the manifest, claimant messages, item type and the adjudicated evidence outcome. Keep the entire claim in one split. The evaluator rejects exact copies across splits and never sends data to an external endpoint.
+
+```json
+{"claim_id":"C-101","item_type":"laptop","messages":[{"id":"m-01","role":"claimant","text":"My laptop screen cracked after a drop."}],"photos":[{"id":"p-01","view":"screen_closeup","image":"photos/c101-screen.png","media_type":"image/png"}],"adjudicated_label":"MORE_EVIDENCE_REQUIRED"}
+```
+
+With `APP_MODE=real` and the audited artifact environment, run:
+
+```sh
+python -m scripts.evaluate_workflow --manifest data/workflow.jsonl --split data/split.json --partition test
+```
+
+The report ties accuracy, the manual-review rate, extraction and explanation availability, and median inference time to the exact artifact bundle and dataset fingerprints. Record detector mAP separately. Measure active adjuster time in the pilot below.
+
+## Decision and pilot measurement
+
+```sh
+python -m scripts.pilot --decisions evidence-decisions.csv --times adjuster-pilot.csv
+```
+
+Use CSV headers `claim_id,adjudicated_label,predicted_label` and `pair_id,without_tool_active_seconds,with_tool_active_seconds`. Use one row per claim and per completed matched pair respectively. Include abstentions as their recorded evidence status. Baseline and aided review should use comparable cases with adjudicated labels. Exclude timing records only under a preregistered rule and report exclusions. Review the evaluation contract in [research and plan](research-and-plan.md).

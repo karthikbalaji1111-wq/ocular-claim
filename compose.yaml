@@ -1,0 +1,85 @@
+name: claimreview-demo
+
+x-app: &app
+  APP_MODE: demo
+  DATABASE_URL: postgresql://claimreview:demo-db-only@db:5432/claims
+  S3_ENDPOINT: http://object:8333
+  S3_BUCKET: claim-evidence-demo
+  AWS_ACCESS_KEY_ID: demo-storage
+  AWS_SECRET_ACCESS_KEY: demo-storage-only
+  AWS_DEFAULT_REGION: us-east-1
+  AWS_EC2_METADATA_DISABLED: "true"
+  INSURER_RESULTS_URL: http://insurer:8000/reviews
+  INSURER_RESULTS_TOKEN: demo-insurer-results
+  PYTHONUNBUFFERED: "1"
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: claims
+      POSTGRES_USER: claimreview
+      POSTGRES_PASSWORD: demo-db-only
+    volumes: [db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U claimreview -d claims"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+
+  object:
+    image: chrislusf/seaweedfs:4.59
+    command: ["mini", "-dir=/data", "-ip=object", "-ip.bind=0.0.0.0"]
+    environment:
+      AWS_ACCESS_KEY_ID: demo-storage
+      AWS_SECRET_ACCESS_KEY: demo-storage-only
+    volumes: [seaweed-data:/data]
+
+  migrate:
+    build: {context: ., target: api}
+    environment: *app
+    command: ["python", "-m", "claimreview.db"]
+    depends_on:
+      db: {condition: service_healthy}
+
+  bucket:
+    build: {context: ., target: api}
+    environment: *app
+    command: ["python", "-m", "scripts.object_init"]
+    depends_on:
+      object: {condition: service_started}
+
+  insurer:
+    build: {context: ., target: api}
+    environment: *app
+    command: ["uvicorn", "claimreview.mock_insurer:app", "--host", "0.0.0.0", "--no-access-log"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    ports: ["127.0.0.1:8001:8000"]
+
+  api:
+    build: {context: ., target: api}
+    environment: *app
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      bucket: {condition: service_completed_successfully}
+
+  worker:
+    build: {context: ., target: demo-worker}
+    environment: *app
+    restart: on-failure
+    stop_grace_period: 5m
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      bucket: {condition: service_completed_successfully}
+      insurer: {condition: service_started}
+
+  web:
+    build: {context: web, args: {VITE_DEMO: "true"}}
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: [api]
+
+volumes:
+  db-data:
+  seaweed-data:
