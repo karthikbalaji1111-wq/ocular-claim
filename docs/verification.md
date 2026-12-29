@@ -1,15 +1,13 @@
 # Verification record
 
-| Check | Result in this workspace |
+| Check | Latest recorded evidence |
 | --- | --- |
-| Evidence, model artifacts, transport policy and benchmark calculations | Ten standard-library tests passed |
-| Insurer adapter | Three simulated HTTP tests passed with the locally cached httpx package. They covered OAuth refresh, persistent event identity, invalid tokens, retry delays and redirect rejection. |
-| Source and schema | Python compiled to a writable temporary cache. TypeScript and TSX syntax transpiled with the local compiler. Previous targeted Pydantic checks covered supplemental intake and v1/v2 events. |
-| Deployment configuration | Demo and staging Compose files validated. The Kubernetes base rendered with Kustomize. Live cluster admission and rollout remain pending. |
-| Demo API and browser | Test paths cover intake, photos and overlays, supplemental evidence, retained revisions, human takeover during a pending or terminal analysis, insurer export and receipt deduplication. Running the stack here was blocked by Docker socket permissions. |
-| Database, S3, and real-model compatibility tests | Tests cover lease fencing, outbox snapshots, attempt outcomes, versioned photo reads, and real framework execution with random local checkpoints. Docker could not start, and the package registry was unreachable. Native PostgreSQL could not allocate shared memory in the sandbox. |
-| Lockfiles, dependency scans and SBOMs | The release workflow supplies these gates. Local lock generation failed on package registry DNS. |
-| Insurer staging, labeled model results and review-time pilot | Pending the insurer sandbox, approved weights and representative adjudicated data. No live claims, production throughput, benchmark targets or release approval were verified here. |
+| Automated tests | On December 29, 2026, 37 Python tests passed with native PostgreSQL on macOS. The suite includes evidence checks, job fencing, retry behavior and outbox snapshots. |
+| Demo and runtime | GitHub Actions passed the containerized API, database, browser, mock insurer, and offline model-runtime checks at `2aa77fc`. The mock insurer exercises delayed acceptance using the same delivery event ID. [Verification run](https://github.com/karthikbalaji1111-wq/ocular-claim/actions/runs/52485175841) |
+| Deployment configuration | Demo and staging Compose files validated, and the verification workflow rendered the Kubernetes base. Live cluster admission and rollout remain pending. |
+| Release images | A release run built the API, worker and web images with the committed dependency locks and generated their SBOMs. The API image scan failed on high-severity Debian and Python package findings. The Playwright patch passed the npm audit in the same run. [Release run](https://github.com/karthikbalaji1111-wq/ocular-claim/actions/runs/52484901263) |
+| Synthetic benchmark | All three training jobs ran on generated laptop claims. The first local model supported zero of three supported test claims. [Local baseline](synthetic-baseline-2026-12-29.md) · [Benchmark workflow run](https://github.com/karthikbalaji1111-wq/ocular-claim/actions/runs/52484411810) |
+| Insurer staging and production acceptance | The sandbox integration, representative labeled holdout, and adjuster timing pilot remain pending. These are required to measure the challenge targets and approve a production release. |
 
 On a Docker-enabled runner, run `sh scripts/check_demo.sh` from the repository root. The command starts the stack, waits for readiness, and exercises both the regular and human-only workflows. See the [verification workflow](../.github/workflows/verification.yml) for database and browser tests and the [release workflow](../.github/workflows/release-checks.yml) for locked builds, SBOMs and scans.
 
