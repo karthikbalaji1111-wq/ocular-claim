@@ -105,6 +105,55 @@ def test_inference_bundle_fencing_and_stable_human_only_export():
             conn.execute("DELETE FROM claims WHERE id=%s", (claim_id,))
 
 
+def test_intake_queues_the_declared_bundle_when_model_files_are_unavailable(monkeypatch, tmp_path):
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from fastapi.testclient import TestClient
+
+    from claimreview import api
+    from claimreview.config import load_rules
+    from scripts.demo import cases
+
+    config = Settings(mode="real", database_url=URL, deployment_tenant="sandbox",
+                      detector=str(tmp_path / "unavailable.pt"), model_version="det-v1",
+                      view_version="view-v1", text_version="text-v1", model_manifest_sha256="a" * 64)
+    fixture = cases()[0]
+    external_id = str(uuid.uuid4())
+    payload = {"external_claim_id": external_id, "item_type": fixture["item_type"],
+               "messages": fixture["messages"], "photos": fixture["photos"]}
+    objects = {}
+
+    def put(key, data):
+        objects[key] = data
+        return "version-1"
+
+    migrate(config)
+    monkeypatch.setattr(api, "store_for", lambda _: SimpleNamespace(put=put))
+    monkeypatch.setitem(api.app.dependency_overrides, api.settings, lambda: config)
+    monkeypatch.setitem(api.app.dependency_overrides, api.principal, lambda: Principal("alex", "sandbox", "claimant"))
+    try:
+        with TestClient(api.app) as client:
+            assert client.get("/readyz").json()["reason"] == "MODEL_ARTIFACTS_UNAVAILABLE"
+            first = client.post("/api/v1/claims", json=payload, headers={"Idempotency-Key": external_id})
+            repeated = client.post("/api/v1/claims", json=payload, headers={"Idempotency-Key": external_id})
+            assert first.status_code == repeated.status_code == 202
+            assert first.json() == repeated.json()
+            assert len(objects) == len(payload["photos"])
+
+            invalid = replace(config, model_manifest_sha256="unapproved")
+            monkeypatch.setitem(api.app.dependency_overrides, api.settings, lambda: invalid)
+            unavailable = client.post("/api/v1/claims", json=payload, headers={"Idempotency-Key": "invalid-bundle"})
+            assert unavailable.status_code == 503
+        with connect(config) as conn:
+            job = conn.execute("SELECT status,requested_bundle FROM jobs WHERE claim_id=%s",
+                               (first.json()["claim_id"],)).fetchone()
+            assert job == {"status": "queued", "requested_bundle": config.bundle(load_rules(config.rules_path))}
+    finally:
+        with connect(config) as conn:
+            conn.execute("DELETE FROM claims WHERE tenant='sandbox' AND external_id=%s", (external_id,))
+
+
 def test_human_takeover_fences_an_active_analysis_and_stabilizes_outbox():
     import json
 

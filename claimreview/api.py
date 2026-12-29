@@ -130,12 +130,9 @@ def serving_readiness(config: Config):
 
 def intake_bundle(config, rules):
     try:
-        config.check_models()
-        if not config.demo:
-            validate_manifest(config)
-    except (OSError, ValueError) as exc:
+        return config.bundle(rules)
+    except ValueError as exc:
         raise HTTPException(503, "The assessment bundle is unavailable.") from exc
-    return config.bundle(rules)
 
 
 @app.get("/readyz")

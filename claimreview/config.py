@@ -55,8 +55,16 @@ class Settings:
         return {"detector": self.model_version, "view": self.view_version, "text": self.text_version}
 
     def bundle(self, rules):
+        if not self.demo:
+            self.check_model_identity()
         parts = (*self.versions.values(), rules["version"], rules["digest"])
         return "/".join(parts if self.demo else (*parts, self.model_manifest_sha256))
+
+    def check_model_identity(self):
+        if self.mode != "real" or not all(self.versions.values()):
+            raise ValueError("Real model versions are required")
+        if not re.fullmatch(r"[0-9a-f]{64}", self.model_manifest_sha256):
+            raise ModelArtifactsUnavailable("An approved model manifest digest is required")
 
     def check_serving(self):
         if self.mode not in {"demo", "real"} or not self.database_url:
@@ -75,13 +83,11 @@ class Settings:
             self.check_artifacts()
 
     def check_artifacts(self):
-        if not all(self.versions.values()):
-            raise ValueError("Model versions are required")
         if (not self.detector or not Path(self.detector).is_file() or
                 not all(path and Path(path).is_dir() for path in (self.transformer, self.view_model))):
             raise ModelArtifactsUnavailable("Model artifacts are unavailable")
-        if (not self.model_manifest or not re.fullmatch(r"[0-9a-f]{64}", self.model_manifest_sha256)
-                or not Path(self.model_manifest).is_file()):
+        self.check_model_identity()
+        if not self.model_manifest or not Path(self.model_manifest).is_file():
             raise ModelArtifactsUnavailable("An approved model manifest is required")
 
     def check(self):

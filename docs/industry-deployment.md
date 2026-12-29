@@ -4,7 +4,7 @@ Use one deployment per insurer tenant. The API rejects access tokens from other 
 
 ## State transitions and evidence
 
-- Intake creates evidence revision 1 and a queued analysis job. An analysis job is tied to the configured rules and verified model manifest. One completed assessment is retained per evidence revision.
+- Intake creates evidence revision 1 and a queued analysis job pinned to the configured rules, model versions and manifest digest. The API can accept evidence while model files are offline. A worker must verify those artifacts before it can claim matching work. One completed assessment is retained per evidence revision.
 - A machine or adjuster decision of `MORE_EVIDENCE_REQUIRED` opens supplemental intake. An owner, adjuster, or authorized insurer service submits new photos with new source IDs and the expected evidence revision. The existing photos remain available, the same request can be retried, and the new revision receives its own assessment.
 - A terminal analysis error opens the human-only form. An adjuster can also take over a queued or running analysis explicitly. The transaction revokes its worker lease and records the takeover. The adjuster records a decision and a reason. The export includes `analysis_status: "unavailable"` with `assessment: null`, even if an operator later recovers the failed model job. Pending analysis still waits for completion or terminal failure.
 - The API accepts decisions only against the current evidence revision and expected disposition revision. Delivery preserves the disposition sequence and its original evidence context. Existing v1 events retain their original JSON shape on delivery or redrive.
